@@ -4,7 +4,7 @@ const db = require('./db');
 const TZ = Number(process.env.TZ_OFFSET_HOURS !== undefined ? process.env.TZ_OFFSET_HOURS : -4); // República Dominicana = UTC-4
 const OFF = `${TZ >= 0 ? '+' : ''}${TZ} hours`;
 const SALT = process.env.JWT_SECRET || 'dev';
-const SOURCES = ['qr', 'enlace', 'guardado', 'selector'];
+const SOURCES = ['qr', 'enlace', 'guardado', 'selector', 'conductores'];
 
 function device(ua) {
   ua = ua || '';
@@ -87,7 +87,7 @@ function report(driverId, daysIn) {
       `SELECT d.slug, d.full_name name, COUNT(v.id) visits, COUNT(DISTINCT v.vid) visitors,
               COALESCE(SUM(${EV('whatsapp')}),0) whatsapp, COALESCE(SUM(${EV('reserva')}),0) reservas
        FROM drivers d LEFT JOIN visits v ON v.driver_id = d.id AND v.created_at >= datetime('now', ?)
-       WHERE d.active = 1 GROUP BY d.id ORDER BY visits DESC`
+       WHERE d.active = 1 AND d.archived_at IS NULL GROUP BY d.id ORDER BY visits DESC`
     ).all(`-${days} days`);
   }
   out.recent = db.prepare(
@@ -119,4 +119,14 @@ function csv(driverId, daysIn) {
   return '\ufeff' + [head.join(','), ...lines].join('\r\n');
 }
 
-module.exports = { record, addEvent, linkReservation, report, csv, validVid };
+// Responde con el reporte en JSON o, si se pide ?format=csv, con el archivo para Excel.
+function sendVisits(res, driverId, q) {
+  if (q.format === 'csv') {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="visitas-dominican-ride.csv"');
+    return res.send(csv(driverId, q.days));
+  }
+  res.json(report(driverId, q.days));
+}
+
+module.exports = { record, addEvent, linkReservation, report, csv, sendVisits, validVid };

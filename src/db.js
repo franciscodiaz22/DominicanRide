@@ -6,6 +6,7 @@ const file = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'dominica
 fs.mkdirSync(path.dirname(file), { recursive: true });
 
 const db = new Database(file);
+db.dir = path.dirname(file); // carpeta de datos: aquí viven también las fotos (uploads/)
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
@@ -71,6 +72,32 @@ CREATE TABLE IF NOT EXISTS invites (
   used_by INTEGER REFERENCES drivers(id),
   used_at TEXT
 );
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `);
+
+/* ---------- Migraciones ----------
+   Añaden columnas a bases de datos ya existentes sin perder datos.
+   Solo se agregan columnas nuevas; nunca se borra ni renombra nada. */
+function addColumns(table, cols) {
+  const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  for (const [name, def] of cols) if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`);
+}
+addColumns('drivers', [
+  ['photo', 'TEXT'], // archivo de la foto del conductor (en uploads/)
+  ['car_photo', 'TEXT'], // archivo de la foto del vehículo
+  ['vehicle_make', 'TEXT'],
+  ['vehicle_model', 'TEXT'],
+  ['vehicle_color', 'TEXT'],
+  ['vehicle_seats', 'INTEGER'],
+  ['bio', 'TEXT'], // descripción corta para la página pública
+  ['show_public', 'INTEGER NOT NULL DEFAULT 1'], // aparece en /conductores
+  ['archived_at', 'TEXT'], // conductor "eliminado" (archivado): se conserva su historial
+]);
+addColumns('reservations', [
+  ['source', "TEXT NOT NULL DEFAULT 'web'"], // qr | conductores | web
+]);
 
 module.exports = db;
