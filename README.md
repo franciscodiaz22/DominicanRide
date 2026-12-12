@@ -27,9 +27,14 @@ Los datos de una reserva (nombre, teléfono, recogida) sí se guardan, porque el
 poner un aviso de privacidad en la página; pídeme que lo agregue y lo redacto.
 
 ## Probarlo en tu computadora
+Requiere **Node 22 o superior**.
+
     npm install
     JWT_SECRET=cualquier-cosa-larga npm start
     # abre http://localhost:3000   y   http://localhost:3000/panel
+
+> No abras `public/index.html` con doble clic: así el botón **Iniciar sesión** no lleva al panel y las reservas
+> no se guardan. Siempre entra por `http://localhost:3000` con el servidor encendido.
 Al primer arranque se crean los conductores y las **contraseñas temporales salen en la consola** (solo esa vez).
 
 ## Publicarlo (recomendado: Railway, unos 5 USD al mes)

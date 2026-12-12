@@ -28,13 +28,41 @@ Las entradas nuevas van **arriba**. El detalle de cambios por versión está en 
 
 ## Cómo se versiona
 
-- Versión actual: **v0.0.1** (en `package.json` y como etiqueta de git).
+- Versión actual: **v0.0.2** (en `package.json` y como etiqueta de git).
 - Cada versión nueva: actualizar `package.json`, añadir la sección en `CHANGELOG.md`, añadir la entrada en esta bitácora y crear la etiqueta `vX.Y.Z`.
 - Los commits se hacen con la identidad de git del autor del proyecto o de sus colaboradores.
 
 ---
 
 ## Entradas
+
+### 2026-12-12 — v0.0.2 · Arreglo del botón «Iniciar sesión»
+
+**Problema reportado**
+Al hacer clic en **Iniciar sesión** no se abría el panel con el login.
+
+**Causa**
+1. El servidor no podía arrancar: Homebrew había actualizado `simdjson` y el Node instalado (26.13) quedó roto.
+2. Al actualizar Node, `better-sqlite3` 11 no compilaba en Node 26.
+3. Sin servidor, la página se abría como archivo (`file://`) y el enlace `/panel` apuntaba a `file:///panel`, que no existe.
+
+**Qué se hizo y dónde**
+| Cambio | Archivo |
+|---|---|
+| Node actualizado a 26.15.0 con `brew upgrade node` | (sistema, fuera del repo) |
+| `better-sqlite3` de 11.x a 13.2.0 | `package.json`, `package-lock.json` |
+| Node mínimo `>=22` en `engines` | `package.json` |
+| Versión 0.0.2 | `package.json`, `package-lock.json` |
+| Aviso rojo cuando la página se abre como archivo | `public/index.html` (script al inicio de `<body>`) |
+| Nota «no abrir con doble clic» y requisito de Node 22 | `README.md` |
+| Entrada de versión | `CHANGELOG.md` |
+
+**Verificación**
+Servidor de prueba con base de datos temporal: `/`, `/panel`, `/panel.css`, `/panel.js`, `/edwin` y `/api/drivers` responden 200;
+login de administrador correcto, `/api/auth/me` devuelve la sesión y `/api/admin/reservations` responde 200.
+
+**Cómo usarlo ahora**
+En la carpeta del proyecto: `JWT_SECRET=cualquier-cosa-larga npm start` y abrir `http://localhost:3000`.
 
 ### 2026-12-12 — v0.0.1 · Primer registro en git
 
@@ -56,6 +84,6 @@ Las entradas nuevas van **arriba**. El detalle de cambios por versión está en 
 | `docs: README, manual de usuario, bitácora y CHANGELOG` | `README.md`, `docs/`, `CHANGELOG.md` |
 
 **Pendientes / notas**
-- No se ha hecho `git push` al remoto `origin` (GitHub); queda para cuando se decida subir.
-- En la máquina de desarrollo, Node falla al arrancar por una librería de Homebrew que falta (`libsimdjson`). Se arregla con `brew reinstall node` o `brew install simdjson`.
+- ~~No se ha hecho `git push`~~ → subido a GitHub (`origin/main` y etiqueta `v0.0.1`) el 2026-12-12.
+- ~~Node falla al arrancar por `libsimdjson`~~ → resuelto en v0.0.2.
 - Sugerido en el README: agregar un aviso de privacidad en la página pública.
