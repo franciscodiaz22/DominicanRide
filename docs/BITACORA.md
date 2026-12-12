@@ -29,12 +29,17 @@ Las entradas nuevas van **arriba**. El detalle de cambios por versión está en 
 | `public/css/site.css`, `public/img/logo.svg` | Estilos y logo compartidos del sitio |
 | `public/panel.html`, `panel.css`, `panel.js` | Panel privado de conductores y administrador |
 | `scripts/make-qr.js` | Generador de códigos QR (`npm run qr`) |
+| `database/README.md` | Guía para desplegar, respaldar y restaurar la base de datos a mano en un hosting |
+| `database/schema.sql` | Esquema completo y comentado de la base (SQLite) |
+| `database/scripts/` | `crear.js`, `verificar.js`, `respaldar.js`, `restaurar.js` (`npm run db:*`) y `comun.js` |
+| `src/qr.js` | Genera y guarda la imagen QR de cada conductor |
 | `docs/MANUAL_DE_USUARIO.md` | Manual para clientes, conductores y administrador |
 | `docs/BITACORA.md` | Esta bitácora |
 | `docs/PLAN_v0.1.0.md` | Plan y decisiones de la versión 0.1.0 |
 | `CHANGELOG.md` | Historial de versiones |
 | `README.md` | Instalación, publicación, mantenimiento y ramas |
-| `data/` | Base de datos y fotos (`data/uploads/`) (**no se sube a git**) |
+| `data/` | Base de datos y fotos/QR (`data/uploads/`) (**no se sube a git**) |
+| `database/salida/`, `database/respaldos/` | Bases creadas y respaldos (**no se suben a git**) |
 | `qr/` | PNG generados de los QR (**no se sube a git**) |
 
 ## Cómo se versiona
@@ -47,6 +52,30 @@ Las entradas nuevas van **arriba**. El detalle de cambios por versión está en 
 ---
 
 ## Entradas
+
+### 2026-12-12 — v0.1.0 · Carpeta para desplegar la base de datos manualmente
+
+**Pedido**
+Una carpeta para desplegar la base de datos manualmente en un hosting.
+
+**Qué se hizo y dónde** (rama `feature/carpeta-base-de-datos`)
+| Archivo | Contenido |
+|---|---|
+| `database/README.md` | Qué es la base (SQLite, un archivo + `uploads/`), comandos, despliegue en hosting (VPS/SSH, cPanel, Railway), variables y respaldos |
+| `database/schema.sql` | Las 6 tablas e índices, comentados; sirve con `sqlite3 dominican.db < database/schema.sql` |
+| `database/scripts/crear.js` | `npm run db:crear`: base nueva con tablas y conductores iniciales, en un solo archivo listo para subir |
+| `database/scripts/verificar.js` | `npm run db:verificar`: integridad, tablas, filas, conductores (estado, QR, foto) y fotos |
+| `database/scripts/respaldar.js` | `npm run db:respaldar`: copia en caliente de la base + `uploads/` en `database/respaldos/<fecha>/` |
+| `database/scripts/restaurar.js` | `npm run db:restaurar`: valida el respaldo, guarda la base actual como copia y restaura |
+| `database/.gitignore` | Excluye `salida/` y `respaldos/` (datos personales) |
+| `package.json` | Comandos `db:crear`, `db:verificar`, `db:respaldar`, `db:restaurar` |
+
+**Verificación**
+- `db:crear` crea la base con 4 conductores; sin `--forzar` no sobrescribe.
+- `schema.sql` produce exactamente las mismas tablas y columnas que el servidor.
+- `db:respaldar` copia base + fotos/QR; `db:restaurar` restaura, protege la base existente (pide `--forzar` y guarda copia)
+  y rechaza archivos dañados o que no son bases de Dominican Ride.
+- `db:verificar` sobre la base real: integridad ok, 5 conductores (incluido «frank», agregado desde el panel).
 
 ### 2026-12-12 — v0.1.0 · Corrección: QR visual y botón Eliminar
 

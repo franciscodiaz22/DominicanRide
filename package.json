@@ -6,7 +6,11 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "qr": "node scripts/make-qr.js"
+    "qr": "node scripts/make-qr.js",
+    "db:crear": "node database/scripts/crear.js",
+    "db:verificar": "node database/scripts/verificar.js",
+    "db:respaldar": "node database/scripts/respaldar.js",
+    "db:restaurar": "node database/scripts/restaurar.js"
   },
   "engines": {
     "node": ">=22"
