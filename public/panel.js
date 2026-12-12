@@ -69,6 +69,7 @@
     if (r.status === 'cancelada') return base + 'Lamentablemente tuve que cancelar tu viaje del ' + fmtDate(r.pickup_date) + '. Escríbeme para reprogramar.';
     return base + 'Recibí tu solicitud para el ' + fmtDate(r.pickup_date) + ' a las ' + r.pickup_time + '. ¿Me confirmas los detalles?';
   }
+  var ORIGIN = { qr: 'Vía QR', conductores: 'Vía página Conductores (WhatsApp general)' };
   function resCard(r, reload) {
     var admin = state.tab === 'todas';
     var notes = h('input', { 'aria-label': 'Nota privada', placeholder: 'Nota privada (opcional)', value: r.driver_notes || '', maxlength: '500',
@@ -86,7 +87,7 @@
       ]),
       h('p', {}, [h('b', {}, r.client_name), ' · ', h('a', { href: 'tel:+' + digits(r.client_phone) }, r.client_phone)]),
       h('p', {}, [r.pickup, ' → ', r.dropoff]),
-      h('p', { class: 'muted' }, [(r.service || 'Servicio') + ' · ' + (r.passengers || '1') + ' pasajero(s)' + (r.flight ? ' · Vuelo ' + r.flight : '') + (admin ? ' · Conductor: ' + r.driver_name : '')]),
+      h('p', { class: 'muted' }, [(r.service || 'Servicio') + ' · ' + (r.passengers || '1') + ' pasajero(s)' + (r.flight ? ' · Vuelo ' + r.flight : '') + (admin ? ' · Conductor: ' + r.driver_name : '') + (ORIGIN[r.source] ? ' · ' + ORIGIN[r.source] : '')]),
       r.comments ? h('p', { class: 'muted' }, '“' + r.comments + '”') : '',
       notes,
       h('div', { class: 'row', style: 'margin-top:10px' }, actions)
@@ -137,57 +138,227 @@
   }
 
   /* ---------- conductores (admin) ---------- */
+  /* ---------- conductores (solo administrador) ----------
+     Aquí se edita también todo lo que se ve en la página pública /conductores. */
+
+  // Reduce la foto en el navegador (máx. 1200 px, JPEG) para que suba y cargue rápido en el celular.
+  function resizeImage(file, max) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//.test(file.type)) return reject(new Error('Elige un archivo de imagen'));
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b ? resolve(b) : reject(new Error('No se pudo procesar la imagen')); }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('No se pudo leer esa imagen')); };
+      img.src = url;
+    });
+  }
+  function uploadPhoto(id, kind, blob) {
+    return fetch('/api/admin/drivers/' + id + '/photo/' + kind, {
+      method: 'PUT', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob, credentials: 'same-origin'
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.error || 'No se pudo subir'); return d; });
+    });
+  }
+
+  function settingsCard() {
+    var name = h('input', { id: 'sn', maxlength: '40' });
+    var phone = h('input', { id: 'sp', inputmode: 'tel' });
+    var msg = h('p', { class: 'muted', role: 'status' });
+    api('GET', '/api/admin/settings').then(function (s) { name.value = s.admin_name; phone.value = s.admin_whatsapp; });
+    return h('form', { class: 'card', onsubmit: function (e) {
+      e.preventDefault(); msg.textContent = '';
+      api('PATCH', '/api/admin/settings', { admin_name: name.value, admin_whatsapp: phone.value })
+        .then(function () { msg.textContent = 'Guardado.'; }).catch(function (x) { msg.textContent = x.message; });
+    } }, [
+      h('b', {}, 'WhatsApp general de Dominican Ride'),
+      h('p', { class: 'muted' }, 'Recibe las reservas hechas desde la página pública «Conductores» y las solicitudes de «Hazte conductor».'),
+      h('div', { class: 'grid2' }, [
+        h('div', {}, [h('label', { for: 'sn' }, 'Nombre que verá el cliente'), name]),
+        h('div', {}, [h('label', { for: 'sp' }, 'WhatsApp con código de país'), phone])
+      ]),
+      h('div', { class: 'row', style: 'margin-top:10px' }, [h('button', { class: 'btn', type: 'submit' }, 'Guardar'), msg])
+    ]);
+  }
+
   function conductoresView() {
     var box = h('div', {});
-    function load() {
+    var all = [];
+    function load(openId) {
       api('GET', '/api/admin/drivers').then(function (ds) {
+        all = ds;
+        if (openId) { var f = ds.filter(function (d) { return d.id === openId; })[0]; if (f) return edit(f); }
         var rows = ds.map(function (d) {
+          var thumb = d.photo ? h('img', { class: 'thumb', src: d.photo, alt: '' }) : h('span', { class: 'thumb empty', 'aria-hidden': 'true' }, d.name.charAt(0));
           return h('tr', {}, [
-            h('td', {}, [h('b', {}, d.full_name), h('br'), h('span', { class: 'muted' }, '/' + d.slug + (d.is_admin ? ' · admin' : ''))]),
+            h('td', {}, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, [thumb, h('div', {}, [h('b', {}, d.full_name), h('br'),
+              h('span', { class: 'muted' }, '/' + d.slug + (d.is_admin ? ' · admin' : '') + (d.active ? '' : ' · inactivo') + (d.show_public ? '' : ' · oculto en la web'))])])),
             h('td', {}, d.phone), h('td', {}, d.reservations + ' res. · ' + d.visits + ' visitas'),
-            h('td', {}, [
-              h('button', { class: 'btn ghost', type: 'button', onclick: function () { edit(d); } }, 'Editar')
-            ])
+            h('td', {}, [h('button', { class: 'btn ghost', type: 'button', onclick: function () { edit(d); } }, 'Editar')])
           ]);
         });
         box.replaceChildren(
-          h('div', { class: 'card scroll' }, [h('table', {}, [h('thead', {}, h('tr', {}, ['Conductor', 'WhatsApp', 'Actividad', ''].map(function (t) { return h('th', {}, t); }))), h('tbody', {}, rows)])]),
-          h('button', { class: 'btn red', type: 'button', onclick: function () { edit(null); } }, '+ Agregar conductor')
+          settingsCard(),
+          h('div', { class: 'row', style: 'justify-content:space-between;margin:6px 0 10px' }, [
+            h('p', { class: 'muted', style: 'margin:0' }, ['Lo que edites aquí se ve en la página pública ', h('a', { href: '/conductores', target: '_blank', rel: 'noopener' }, 'Conductores'), '.']),
+            h('button', { class: 'btn red', type: 'button', onclick: function () { edit(null); } }, '+ Agregar conductor')
+          ]),
+          h('div', { class: 'card scroll' }, [h('table', {}, [h('thead', {}, h('tr', {}, ['Conductor', 'WhatsApp', 'Actividad', ''].map(function (t) { return h('th', {}, t); }))), h('tbody', {}, rows)])])
         );
       });
     }
+
+    // Bloque de foto (conductor o vehículo): vista previa, cambiar y quitar. Se guarda al momento.
+    function photoBlock(d, kind, label) {
+      var url = kind === 'driver' ? d.photo : d.car_photo;
+      var preview = h('div', { class: 'ph ' + kind });
+      var msg = h('p', { class: 'muted', role: 'status', style: 'margin:4px 0 0' });
+      var input = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/*', class: 'sr-only', id: 'file-' + kind });
+      var del = h('button', { class: 'btn ghost', type: 'button' }, 'Quitar');
+      function show(u) {
+        preview.replaceChildren(u ? h('img', { src: u, alt: label }) : h('span', {}, 'Sin foto'));
+        del.hidden = !u;
+      }
+      input.addEventListener('change', function () {
+        var file = input.files[0]; if (!file) return;
+        msg.textContent = 'Subiendo…';
+        resizeImage(file, 1200).then(function (blob) {
+          show(URL.createObjectURL(blob));
+          return uploadPhoto(d.id, kind, blob);
+        }).then(function (r) {
+          if (kind === 'driver') d.photo = r.url; else d.car_photo = r.url;
+          show(r.url); msg.textContent = 'Foto actualizada.';
+        }).catch(function (x) { show(kind === 'driver' ? d.photo : d.car_photo); msg.textContent = x.message; });
+        input.value = '';
+      });
+      del.addEventListener('click', function () {
+        if (!confirm('¿Quitar la ' + label.toLowerCase() + '?')) return;
+        api('DELETE', '/api/admin/drivers/' + d.id + '/photo/' + kind).then(function () {
+          if (kind === 'driver') d.photo = null; else d.car_photo = null;
+          show(null); msg.textContent = 'Foto quitada.';
+        }).catch(function (x) { msg.textContent = x.message; });
+      });
+      show(url);
+      return h('div', { class: 'photo-block' }, [
+        h('b', {}, label), preview,
+        h('div', { class: 'row' }, [input, h('label', { for: 'file-' + kind, class: 'btn', style: 'margin:0;color:#fff' }, 'Cambiar foto'), del]),
+        msg
+      ]);
+    }
+
+    // QR actual del conductor (debajo de «Cuenta activa»).
+    function qrBlock(d) {
+      var src = '/api/admin/drivers/' + d.id + '/qr.png';
+      var link = location.origin + '/' + d.slug;
+      return h('div', { class: 'qr-block' }, [
+        h('img', { src: src + '?t=' + Date.now(), alt: 'Código QR de ' + d.full_name, width: '180', height: '180' }),
+        h('div', {}, [
+          h('b', {}, 'Código QR'),
+          h('p', { class: 'muted', style: 'margin:2px 0 8px;word-break:break-all' }, ['Abre: ', h('a', { href: '/' + d.slug, target: '_blank', rel: 'noopener' }, link)]),
+          h('a', { class: 'btn', href: src + '?download=1', download: 'qr_' + d.slug + '.png' }, 'Descargar QR'),
+          h('p', { class: 'muted', style: 'margin:8px 0 0' }, 'Imprímelo a mínimo 5 × 5 cm. En producción define PUBLIC_URL para que el QR use tu dominio.')
+        ])
+      ]);
+    }
+
+    // Eliminar (archivar) con reasignación de reservas activas.
+    function deleteBlock(d) {
+      var others = all.filter(function (o) { return o.id !== d.id && o.active; });
+      var err = h('p', { class: 'err', role: 'alert' });
+      var sel = h('select', { id: 'reasg' }, [h('option', { value: '' }, 'Elige un conductor')].concat(others.map(function (o) { return h('option', { value: String(o.id) }, o.full_name); })));
+      var confirmBox = h('div', { hidden: true }, [
+        d.active_reservations
+          ? h('div', {}, [h('p', {}, 'Tiene ' + d.active_reservations + ' reserva(s) pendiente(s) o confirmada(s). ¿A quién se las pasamos?'), h('label', { for: 'reasg' }, 'Reasignar reservas activas a'), sel])
+          : h('p', {}, 'No tiene reservas activas.'),
+        h('p', { class: 'muted' }, 'Su QR y su acceso al panel dejarán de funcionar y desaparecerá de la página pública. Sus reservas completadas o canceladas y sus estadísticas se conservan.'),
+        err,
+        h('div', { class: 'row' }, [
+          h('button', { class: 'btn red', type: 'button', onclick: function () {
+            err.textContent = '';
+            if (d.active_reservations && !sel.value) { err.textContent = 'Elige a qué conductor pasar sus reservas.'; return; }
+            api('POST', '/api/admin/drivers/' + d.id + '/archive', { reassign_to: sel.value ? Number(sel.value) : null }).then(function (r) {
+              alert(d.full_name + ' fue eliminado.' + (r.moved ? ' ' + r.moved + ' reserva(s) pasaron a ' + r.to + '.' : ''));
+              load();
+            }).catch(function (x) { err.textContent = x.message; });
+          } }, 'Sí, eliminar conductor'),
+          h('button', { class: 'btn ghost', type: 'button', onclick: function () { confirmBox.hidden = true; start.hidden = false; } }, 'No, cancelar')
+        ])
+      ]);
+      var start = h('button', { class: 'btn ghost danger', type: 'button', onclick: function () { start.hidden = true; confirmBox.hidden = false; } }, 'Eliminar conductor');
+      return h('div', { class: 'card danger-zone' }, [h('b', {}, 'Eliminar conductor'), h('div', { style: 'margin-top:8px' }, [start, confirmBox])]);
+    }
+
     function edit(d) {
       var f = {};
-      function field(id, label, val, type) { f[id] = h('input', { id: 'f' + id, type: type || 'text', value: val || '' }); return [h('label', { for: 'f' + id }, label), f[id]]; }
+      function field(id, label, val, type, extra) {
+        f[id] = h('input', Object.assign({ id: 'f' + id, type: type || 'text', value: val == null ? '' : val }, extra || {}));
+        return h('div', {}, [h('label', { for: 'f' + id }, label), f[id]]);
+      }
       var err = h('p', { class: 'err', role: 'alert' });
       var active = h('input', { type: 'checkbox', id: 'fa', checked: d ? !!d.active : true, style: 'width:auto' });
       var admin = h('input', { type: 'checkbox', id: 'fad', checked: d ? !!d.is_admin : false, style: 'width:auto' });
-      var kids = [].concat(
+      var pub = h('input', { type: 'checkbox', id: 'fpub', checked: d ? !!d.show_public : true, style: 'width:auto' });
+      var bio = h('textarea', { id: 'fbio', maxlength: '300', rows: '3', placeholder: 'Ej. 10 años de experiencia. Hablo español e inglés. Zona: Santo Domingo y Punta Cana.' }, d && d.bio ? d.bio : '');
+
+      var account = h('fieldset', { class: 'card' }, [].concat(
+        h('legend', {}, d ? 'Cuenta de ' + d.full_name : 'Nuevo conductor'),
         d ? [] : field('slug', 'Código del QR (ej. maria) — letras minúsculas, sin espacios', ''),
-        field('name', 'Nombre corto', d && d.name), field('full', 'Nombre completo', d && d.full_name),
+        h('div', { class: 'grid2' }, [field('name', 'Nombre corto', d && d.name), field('full', 'Nombre completo', d && d.full_name)]),
         field('phone', 'WhatsApp con código de país (ej. 18095551234)', d && d.phone),
-        field('pass', d ? 'Nueva contraseña (déjalo vacío para no cambiarla)' : 'Contraseña inicial (mínimo 8 caracteres)', '', 'password'),
-        d ? [h('label', { for: 'fa' }, [active, ' Cuenta activa'])] : [h('label', { for: 'fad' }, [admin, ' Es administrador'])],
-        [err, h('div', { class: 'row', style: 'margin-top:10px' }, [
-          h('button', { class: 'btn red', type: 'submit' }, 'Guardar'),
-          h('button', { class: 'btn ghost', type: 'button', onclick: load }, 'Cancelar')
-        ])]
-      );
-      var form = h('form', { class: 'card', onsubmit: function (e) {
+        field('pass', d ? 'Nueva contraseña (déjalo vacío para no cambiarla)' : 'Contraseña inicial (mínimo 8 caracteres)', '', 'password', { autocomplete: 'new-password' }),
+        d ? [h('label', { for: 'fa', class: 'check' }, [active, ' Cuenta activa']), qrBlock(d)] : [h('label', { for: 'fad', class: 'check' }, [admin, ' Es administrador'])]
+      ));
+
+      var publicSec = d ? h('fieldset', { class: 'card' }, [
+        h('legend', {}, 'Página pública «Conductores»'),
+        h('label', { for: 'fpub', class: 'check' }, [pub, ' Mostrar en la página Conductores']),
+        h('div', { class: 'grid2' }, [photoBlock(d, 'driver', 'Foto del conductor'), photoBlock(d, 'car', 'Foto del vehículo')]),
+        h('div', { class: 'grid2' }, [
+          field('make', 'Marca del vehículo', d.vehicle_make, 'text', { maxlength: '40', placeholder: 'Ej. Toyota' }),
+          field('model', 'Modelo', d.vehicle_model, 'text', { maxlength: '40', placeholder: 'Ej. Corolla' }),
+          field('color', 'Color', d.vehicle_color, 'text', { maxlength: '30', placeholder: 'Ej. Blanco' }),
+          field('seats', 'Pasajeros', d.vehicle_seats, 'number', { min: '1', max: '50', inputmode: 'numeric' })
+        ]),
+        h('label', { for: 'fbio' }, 'Descripción corta (máx. 300 caracteres)'), bio
+      ]) : h('p', { class: 'muted' }, 'Después de guardar podrás subir las fotos y los datos del vehículo.');
+
+      var form = h('form', { onsubmit: function (e) {
         e.preventDefault(); err.textContent = '';
         var body = { name: f.name.value, full_name: f.full.value, phone: f.phone.value };
         if (f.pass.value) body.password = f.pass.value;
         var req;
-        if (d) { body.active = active.checked; req = api('PATCH', '/api/admin/drivers/' + d.id, body); }
-        else { body.slug = f.slug.value; body.is_admin = admin.checked; req = api('POST', '/api/admin/drivers', body); }
-        req.then(load).catch(function (x) { err.textContent = x.message; });
-      } }, kids);
-      box.replaceChildren(form);
+        if (d) {
+          body.active = active.checked; body.show_public = pub.checked;
+          body.vehicle_make = f.make.value; body.vehicle_model = f.model.value; body.vehicle_color = f.color.value;
+          body.vehicle_seats = f.seats.value; body.bio = bio.value;
+          req = api('PATCH', '/api/admin/drivers/' + d.id, body).then(function () { load(); });
+        } else {
+          body.slug = f.slug.value; body.is_admin = admin.checked;
+          req = api('POST', '/api/admin/drivers', body).then(function (r) { load(r.id); });
+        }
+        req.catch(function (x) { err.textContent = x.message; });
+      } }, [
+        h('button', { class: 'btn ghost', type: 'button', onclick: function () { load(); }, style: 'margin-bottom:10px' }, '← Volver a conductores'),
+        account, publicSec, err,
+        h('div', { class: 'row', style: 'margin:10px 0 16px' }, [
+          h('button', { class: 'btn red', type: 'submit' }, 'Guardar'),
+          h('button', { class: 'btn ghost', type: 'button', onclick: function () { load(); } }, 'Cancelar')
+        ])
+      ]);
+      var kids = [form];
+      if (d && d.id !== state.me.id) kids.push(deleteBlock(d));
+      box.replaceChildren.apply(box, kids);
+      window.scrollTo(0, 0);
     }
     load();
     return box;
   }
-
 
   /* ---------- registro con invitación ---------- */
   function registroView() {
@@ -216,7 +387,7 @@
   }
 
   /* ---------- visitas ---------- */
-  var SRC = { qr: 'Escaneo de QR', enlace: 'Enlace', guardado: 'Volvió a entrar', selector: 'Eligió conductor' };
+  var SRC = { qr: 'Escaneo de QR', enlace: 'Enlace', guardado: 'Volvió a entrar', selector: 'Eligió conductor', conductores: 'Página Conductores' };
   function local(s) { return new Date(s.replace(' ', 'T') + 'Z').toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' }); }
   function pct(a, b) { return b ? Math.round((a * 100) / b) + '%' : '0%'; }
   function visitasView() {

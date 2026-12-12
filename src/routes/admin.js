@@ -2,6 +2,8 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const QRCode = require('qrcode');
+const uploads = require('../uploads');
 const db = require('../db');
 const v = require('../validate');
 const settings = require('../settings');
@@ -27,15 +29,17 @@ r.patch('/reservations/:id', (req, res) => {
 });
 
 /* ---------- Conductores ---------- */
+const photoUrl = (f) => (f ? '/uploads/' + f : null);
 r.get('/drivers', (req, res) => {
-  res.json(
-    db.prepare(
-      `SELECT d.id, d.slug, d.name, d.full_name, d.phone, d.is_admin, d.active,
-        (SELECT COUNT(*) FROM reservations WHERE driver_id = d.id) AS reservations,
-        (SELECT COUNT(*) FROM visits WHERE driver_id = d.id) AS visits
-       FROM drivers d WHERE d.archived_at IS NULL ORDER BY d.id`
-    ).all()
-  );
+  const rows = db.prepare(
+    `SELECT d.id, d.slug, d.name, d.full_name, d.phone, d.is_admin, d.active, d.show_public,
+       d.photo, d.car_photo, d.vehicle_make, d.vehicle_model, d.vehicle_color, d.vehicle_seats, d.bio,
+       (SELECT COUNT(*) FROM reservations WHERE driver_id = d.id) AS reservations,
+       (SELECT COUNT(*) FROM reservations WHERE driver_id = d.id AND status IN ('pendiente','confirmada')) AS active_reservations,
+       (SELECT COUNT(*) FROM visits WHERE driver_id = d.id) AS visits
+     FROM drivers d WHERE d.archived_at IS NULL ORDER BY d.id`
+  ).all();
+  res.json(rows.map((d) => ({ ...d, photo: photoUrl(d.photo), car_photo: photoUrl(d.car_photo) })));
 });
 r.post('/drivers', (req, res) => {
   const b = req.body || {};
@@ -63,12 +67,95 @@ r.patch('/drivers/:id', (req, res) => {
   if (!v.validPhone(phone)) return res.status(400).json({ error: 'Teléfono no válido' });
   const active = b.active === undefined ? cur.active : b.active ? 1 : 0;
   if (id === req.me.id && !active) return res.status(400).json({ error: 'No puedes desactivar tu propia cuenta' });
-  db.prepare('UPDATE drivers SET name=?, full_name=?, phone=?, active=? WHERE id=?').run(name, full, phone, active, id);
+  // Datos de la página pública "Conductores"
+  const text = (key, max) => (b[key] !== undefined ? v.str(b[key], max) || null : cur[key]);
+  let seats = cur.vehicle_seats;
+  if (b.vehicle_seats !== undefined) {
+    seats = b.vehicle_seats === '' || b.vehicle_seats === null ? null : parseInt(b.vehicle_seats, 10);
+    if (seats !== null && !(seats >= 1 && seats <= 50)) return res.status(400).json({ error: 'Pasajeros: un número entre 1 y 50' });
+  }
+  const showPublic = b.show_public === undefined ? cur.show_public : b.show_public ? 1 : 0;
+  db.prepare(
+    `UPDATE drivers SET name=?, full_name=?, phone=?, active=?, show_public=?,
+       vehicle_make=?, vehicle_model=?, vehicle_color=?, vehicle_seats=?, bio=? WHERE id=?`
+  ).run(name, full, phone, active, showPublic, text('vehicle_make', 40), text('vehicle_model', 40), text('vehicle_color', 30), seats, text('bio', 300), id);
   if (typeof b.password === 'string' && b.password) {
     if (b.password.length < 8) return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
     db.prepare('UPDATE drivers SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(b.password, 10), id);
   }
   res.json({ ok: true });
+});
+
+// Fotos: el cuerpo es la imagen tal cual (Content-Type image/jpeg, image/png o image/webp).
+const KINDS = { driver: 'photo', car: 'car_photo' };
+const rawImage = express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: uploads.MAX_BYTES });
+r.put('/drivers/:id/photo/:kind', rawImage, (req, res) => {
+  const col = KINDS[req.params.kind];
+  const cur = db.prepare('SELECT * FROM drivers WHERE id = ? AND archived_at IS NULL').get(Number(req.params.id));
+  if (!col || !cur) return res.status(404).json({ error: 'No existe' });
+  let name;
+  try {
+    name = uploads.save(req.body, `d${cur.id}-${req.params.kind}`);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  db.prepare(`UPDATE drivers SET ${col} = ? WHERE id = ?`).run(name, cur.id);
+  uploads.remove(cur[col]);
+  res.json({ ok: true, url: photoUrl(name) });
+});
+r.delete('/drivers/:id/photo/:kind', (req, res) => {
+  const col = KINDS[req.params.kind];
+  const cur = db.prepare('SELECT * FROM drivers WHERE id = ? AND archived_at IS NULL').get(Number(req.params.id));
+  if (!col || !cur) return res.status(404).json({ error: 'No existe' });
+  db.prepare(`UPDATE drivers SET ${col} = NULL WHERE id = ?`).run(cur.id);
+  uploads.remove(cur[col]);
+  res.json({ ok: true });
+});
+
+// QR actual del conductor. Usa PUBLIC_URL si está definida (ej. https://dominicanride.com); si no, el dominio de esta petición.
+r.get('/drivers/:id/qr.png', async (req, res, next) => {
+  const d = db.prepare('SELECT slug FROM drivers WHERE id = ? AND archived_at IS NULL').get(Number(req.params.id));
+  if (!d) return res.status(404).json({ error: 'No existe' });
+  const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  try {
+    const png = await QRCode.toBuffer(`${base}/${d.slug}`, {
+      width: 800, margin: 3, errorCorrectionLevel: 'Q', color: { dark: '#0c1d4a', light: '#ffffff' },
+    });
+    res.set('Content-Type', 'image/png');
+    res.set('Cache-Control', 'no-store');
+    if (req.query.download) res.set('Content-Disposition', `attachment; filename="qr_${d.slug}.png"`);
+    res.send(png);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// "Eliminar" = archivar: deja de aparecer, su QR y su acceso dejan de funcionar, y su historial se conserva.
+// Las reservas activas (pendientes y confirmadas) pasan al conductor que elija el administrador.
+r.post('/drivers/:id/archive', (req, res) => {
+  const id = Number(req.params.id);
+  const cur = db.prepare('SELECT * FROM drivers WHERE id = ? AND archived_at IS NULL').get(id);
+  if (!cur) return res.status(404).json({ error: 'No existe' });
+  if (id === req.me.id) return res.status(400).json({ error: 'No puedes eliminar tu propia cuenta' });
+  const pending = db.prepare("SELECT COUNT(*) n FROM reservations WHERE driver_id = ? AND status IN ('pendiente','confirmada')").get(id).n;
+  const toId = Number((req.body || {}).reassign_to) || null;
+  let target = null;
+  if (pending) {
+    target = toId && db.prepare('SELECT id, full_name FROM drivers WHERE id = ? AND id != ? AND active = 1 AND archived_at IS NULL').get(toId, id);
+    if (!target) return res.status(400).json({ error: `Tiene ${pending} reserva(s) activa(s): elige a qué conductor pasarlas` });
+  }
+  const run = db.transaction(() => {
+    if (target) {
+      db.prepare(
+        `UPDATE reservations SET driver_id = ?, updated_at = datetime('now'),
+           driver_notes = TRIM('[Reasignada de ' || ? || '] ' || COALESCE(driver_notes, ''))
+         WHERE driver_id = ? AND status IN ('pendiente','confirmada')`
+      ).run(target.id, cur.full_name, id);
+    }
+    db.prepare("UPDATE drivers SET archived_at = datetime('now'), active = 0, show_public = 0 WHERE id = ?").run(id);
+  });
+  run();
+  res.json({ ok: true, moved: pending, to: target ? target.full_name : null });
 });
 
 /* ---------- Invitaciones ---------- */
