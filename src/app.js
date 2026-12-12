@@ -4,6 +4,7 @@ const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
+const db = require('./db');
 const { activeBySlug } = require('./helpers');
 
 const app = express();
@@ -40,6 +41,9 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'No encontrado' }));
 
 /* ---------- Sitio y panel ---------- */
 app.get('/panel', (req, res) => res.sendFile(path.join(PUBLIC, 'panel.html')));
+app.get('/conductores', (req, res) => res.sendFile(path.join(PUBLIC, 'conductores.html')));
+// Fotos de conductores y vehículos (se guardan junto a la base de datos, en DATA/uploads)
+app.use('/uploads', express.static(path.join(db.dir, 'uploads'), { maxAge: '7d', fallthrough: false }));
 app.use(express.static(PUBLIC, { index: 'index.html', maxAge: '1h' }));
 // QR limpio: dominio.com/edwin  → cuenta el escaneo y muestra la página con ese conductor
 app.get('/:slug', (req, res, next) => {
