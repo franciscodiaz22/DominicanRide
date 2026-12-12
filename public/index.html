@@ -174,6 +174,18 @@ footer a:focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
 </style>
 </head>
 <body>
+<script>
+  // Si la página se abre con doble clic (file://), el panel y las reservas no funcionan: hace falta el servidor.
+  if (location.protocol === "file:") {
+    document.addEventListener("DOMContentLoaded", function () {
+      var b = document.createElement("div");
+      b.setAttribute("role", "alert");
+      b.style.cssText = "position:sticky;top:0;z-index:9999;background:#b42318;color:#fff;padding:12px 16px;font:600 15px/1.4 system-ui,sans-serif;text-align:center";
+      b.textContent = "Estás abriendo el archivo directamente. Para que funcionen el panel y las reservas, arranca el servidor (npm start) y entra a http://localhost:3000";
+      document.body.insertBefore(b, document.body.firstChild);
+    });
+  }
+</script>
 
 <header class="hero">
   <div class="wrap">
