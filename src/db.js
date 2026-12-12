@@ -95,6 +95,8 @@ addColumns('drivers', [
   ['bio', 'TEXT'], // descripción corta para la página pública
   ['show_public', 'INTEGER NOT NULL DEFAULT 1'], // aparece en /conductores
   ['archived_at', 'TEXT'], // conductor "eliminado" (archivado): se conserva su historial
+  ['qr_file', 'TEXT'], // imagen PNG de su QR (en uploads/)
+  ['qr_target', 'TEXT'], // dirección que abre ese QR (ej. https://dominicanride.com/edwin)
 ]);
 addColumns('reservations', [
   ['source', "TEXT NOT NULL DEFAULT 'web'"], // qr | conductores | web
