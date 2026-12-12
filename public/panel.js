@@ -318,8 +318,13 @@
   }
 
   /* ---------- estructura ---------- */
+  // Botón para volver a la página principal (esquina superior izquierda del inicio de sesión).
+  function homeLink() {
+    return h('a', { class: 'home-link', href: '/', 'aria-label': 'Volver a la página principal' }, [h('span', { 'aria-hidden': 'true' }, '←'), ' Inicio']);
+  }
+
   function render() {
-    if (!state.me) { app.replaceChildren(state.reg ? registroView() : loginView()); return; }
+    if (!state.me) { app.replaceChildren(homeLink(), state.reg ? registroView() : loginView()); return; }
     var tabs = [['reservas', 'Mis reservas'], ['visitas', 'Visitas'], ['resumen', 'Resumen']];
     if (state.me.isAdmin) tabs.push(['todas', 'Todas las reservas'], ['conductores', 'Conductores'], ['invitaciones', 'Invitaciones']);
     tabs.push(['cuenta', 'Mi cuenta']);
