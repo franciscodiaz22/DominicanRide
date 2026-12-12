@@ -20,6 +20,8 @@ Cada versión tiene su etiqueta de git (`v0.0.1`, `v0.0.2`, …).
 - **Eliminar conductor** (archivar) con reasignación de sus reservas pendientes y confirmadas.
 - Las reservas registran su origen (QR, página Conductores o web).
 - Variable `PUBLIC_URL` para que los QR del panel usen el dominio real.
+- Carpeta **`database/`** para desplegar la base a mano: `schema.sql` comentado, guía de despliegue en hosting y
+  comandos `npm run db:crear`, `db:verificar`, `db:respaldar` y `db:restaurar`.
 
 ### Cambiado
 - `src/app.js` dividido en `src/routes/` (public, auth, driver, admin) y módulos de apoyo.

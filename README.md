@@ -54,7 +54,8 @@ Crea un PNG por conductor en `qr/`, listo para imprimir. Imprime a mínimo 5 × 
 un celular antes de pegarlo en el vehículo.
 
 ## Mantenimiento
-- **Respaldo**: copia el archivo `dominican.db` de vez en cuando (Railway permite descargar el volumen).
+- **Respaldo**: `npm run db:respaldar` (base + fotos y QR, con el servidor encendido). Para crear, verificar,
+  restaurar o subir la base a mano a un hosting, sigue [database/README.md](database/README.md).
 - **Nuevo conductor**: panel → Conductores → Agregar. Luego `npm run qr -- https://tudominio.com codigo`.
 - **Cambió el número de un conductor**: panel → Conductores → Editar. El QR no cambia.
 - **Conductor que sale**: Editar → desmarcar "Cuenta activa". Su QR deja de funcionar y sus reservas se conservan.
@@ -70,6 +71,7 @@ un celular antes de pegarlo en el vehículo.
     public/css/site.css  estilos del sitio         public/img/logo.svg  logo
     public/panel.*       panel privado
     scripts/make-qr.js   generador de QR
+    database/            base de datos: schema.sql y scripts crear/verificar/respaldar/restaurar (guía en database/README.md)
     docs/                manual de usuario, bitácora y planes de versión
 
 ## Ramas de git
