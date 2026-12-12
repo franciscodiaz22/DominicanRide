@@ -15,6 +15,26 @@ r.get('/drivers', (req, res) => {
   );
 });
 
+// Página pública "Conductores": solo datos pensados para el público (nunca teléfonos ni datos privados).
+const photoUrl = (f) => (f ? '/uploads/' + f : null);
+r.get('/public/drivers', (req, res) => {
+  const rows = db.prepare(
+    `SELECT slug, name, full_name, photo, car_photo, vehicle_make, vehicle_model, vehicle_color, vehicle_seats, bio
+     FROM drivers WHERE active = 1 AND archived_at IS NULL AND show_public = 1 ORDER BY id`
+  ).all();
+  res.json(
+    rows.map((d) => ({
+      slug: d.slug,
+      name: d.name,
+      full: d.full_name,
+      photo: photoUrl(d.photo),
+      carPhoto: photoUrl(d.car_photo),
+      vehicle: { make: d.vehicle_make || '', model: d.vehicle_model || '', color: d.vehicle_color || '', seats: d.vehicle_seats || null },
+      bio: d.bio || '',
+    }))
+  );
+});
+
 // Datos públicos generales: WhatsApp del administrador (reservas desde la página Conductores y "Hazte conductor").
 r.get('/public/config', (req, res) => {
   res.json({ admin: { name: settings.get('admin_name'), phone: settings.get('admin_whatsapp') } });
