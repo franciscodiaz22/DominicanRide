@@ -10,31 +10,95 @@ Las entradas nuevas van **arriba**. El detalle de cambios por versión está en 
 | Ruta | Qué contiene |
 |---|---|
 | `src/server.js` | Arranque del servidor y carga de conductores iniciales |
-| `src/app.js` | Rutas web y API (reservas, login, panel, administración, visitas) |
-| `src/db.js` | Conexión SQLite y creación de tablas |
+| `src/app.js` | Seguridad (helmet), middleware y montaje de rutas; sirve `/panel`, `/conductores`, `/uploads` y `/:codigo` |
+| `src/routes/public.js` | API pública: `/api/drivers`, `/api/public/drivers`, `/api/public/config`, visitas y reservas |
+| `src/routes/auth.js` | `/api/auth/*`: login, logout, mi cuenta, contraseña, registro con invitación |
+| `src/routes/driver.js` | `/api/me/*`: reservas, resumen y visitas del conductor que inició sesión |
+| `src/routes/admin.js` | `/api/admin/*`: reservas, conductores (fotos, QR, archivar), invitaciones, visitas y ajustes |
+| `src/db.js` | Conexión SQLite, tablas y migraciones |
 | `src/auth.js` | Sesiones (JWT en cookie), protección de rutas y de administrador |
+| `src/helpers.js` | Límites por IP, conductor activo por código, middleware de administrador |
+| `src/reservations.js` | Listar, resumir y actualizar reservas |
+| `src/settings.js` | Ajustes editables (WhatsApp general del administrador) |
+| `src/uploads.js` | Guardado y validación de fotos en `data/uploads/` |
 | `src/seed.js` | Conductores iniciales y contraseñas temporales del primer arranque |
 | `src/visits.js` | Registro y estadísticas de visitas por QR |
-| `src/validate.js` | Validación de datos de entrada |
-| `public/index.html` | Página pública de reservas |
+| `src/validate.js` | Validación de datos y códigos reservados |
+| `public/index.html` | Inicio: menú, calculadora, formulario de reserva, «Hazte conductor» |
+| `public/conductores.html`, `public/js/conductores.js` | Página pública «Conductores» |
+| `public/css/site.css`, `public/img/logo.svg` | Estilos y logo compartidos del sitio |
 | `public/panel.html`, `panel.css`, `panel.js` | Panel privado de conductores y administrador |
 | `scripts/make-qr.js` | Generador de códigos QR (`npm run qr`) |
 | `docs/MANUAL_DE_USUARIO.md` | Manual para clientes, conductores y administrador |
 | `docs/BITACORA.md` | Esta bitácora |
+| `docs/PLAN_v0.1.0.md` | Plan y decisiones de la versión 0.1.0 |
 | `CHANGELOG.md` | Historial de versiones |
-| `README.md` | Instalación, publicación y mantenimiento |
-| `data/` | Base de datos local (**no se sube a git**) |
+| `README.md` | Instalación, publicación, mantenimiento y ramas |
+| `data/` | Base de datos y fotos (`data/uploads/`) (**no se sube a git**) |
 | `qr/` | PNG generados de los QR (**no se sube a git**) |
 
 ## Cómo se versiona
 
-- Versión actual: **v0.0.2** (en `package.json` y como etiqueta de git).
+- Versión actual: **v0.1.0** (en `develop`; pendiente de pasar a `main`) (en `package.json` y como etiqueta de git).
 - Cada versión nueva: actualizar `package.json`, añadir la sección en `CHANGELOG.md`, añadir la entrada en esta bitácora y crear la etiqueta `vX.Y.Z`.
 - Los commits se hacen con la identidad de git del autor del proyecto o de sus colaboradores.
+- Ramas: `main` (versiones publicadas) ← `develop` (integración) ← `feature/…` (un cambio por rama, unido con `merge --no-ff`).
 
 ---
 
 ## Entradas
+
+### 2026-12-12 — v0.1.0 · Página Conductores y administración de conductores
+
+**Pedido**
+1. Botón «Conductores» en el inicio con una página aparte: foto del conductor y del vehículo, datos y opción de reservar,
+   que lleve al formulario y de ahí al WhatsApp general del administrador.
+2. Botón para volver a la página principal en la esquina superior izquierda del inicio de sesión.
+3. En Panel → Conductores → Editar: eliminar, ver el QR actualizado debajo de «Cuenta activa», cambiar las fotos
+   y editar todo lo que se ve en la página pública.
+
+**Decisiones del usuario** (detalle en `docs/PLAN_v0.1.0.md`)
+- La reserva desde «Conductores» se guarda para el conductor elegido y abre el WhatsApp general del administrador.
+- El QR de cada conductor sigue enviando a su propio WhatsApp.
+- Eliminar = archivar y reasignar solo las reservas activas (pendientes y confirmadas) a otro conductor.
+- Datos públicos: fotos, nombre completo, vehículo y descripción (sin teléfono). Solo el administrador los edita.
+
+**Ramas y commits**
+| Rama | Commit | Qué se hizo |
+|---|---|---|
+| `feature/estructura-backend` | `refactor(backend): …` | `src/app.js` dividido en `src/routes/*`, `helpers.js`, `reservations.js`, `settings.js`; migraciones en `db.js`; plan en `docs/` |
+| `feature/login-boton-inicio` | `feat(panel): …` | Botón «← Inicio» en login y registro (`public/panel.js` → `homeLink()`, `panel.css` → `.home-link`) |
+| `feature/conductores-publicos` | `feat(conductores): …` | `public/conductores.html`, `public/js/conductores.js`, `/api/public/drivers`, `/api/public/config`, modo `?via=conductores` en `index.html`; CSS y logo extraídos |
+| `feature/admin-conductores` | `feat(admin): …` | `src/uploads.js`; en `src/routes/admin.js` fotos, QR, archivar y ajustes; en `public/panel.js` el editor ampliado (`conductoresView`) |
+
+**Dónde quedó cada cosa**
+| Función | Servidor | Pantalla |
+|---|---|---|
+| Página Conductores | `GET /api/public/drivers` (`src/routes/public.js`) | `public/conductores.html` + `public/js/conductores.js` |
+| Reserva → WhatsApp del admin | `GET /api/public/config`; `source` en `POST /api/reservations` | `public/index.html` (variables `VIA` y `ADMIN`) |
+| WhatsApp general | `GET/PATCH /api/admin/settings` (`src/settings.js`) | Panel → Conductores (`settingsCard()`) |
+| QR del conductor | `GET /api/admin/drivers/:id/qr.png` | Panel → Editar (`qrBlock()`) |
+| Fotos | `PUT/DELETE /api/admin/drivers/:id/photo/:kind` (`src/uploads.js`) | Panel → Editar (`photoBlock()`) |
+| Eliminar y reasignar | `POST /api/admin/drivers/:id/archive` | Panel → Editar (`deleteBlock()`) |
+| Datos públicos | `PATCH /api/admin/drivers/:id` | Panel → Editar (sección «Página pública») |
+
+**Base de datos** (migración automática, sin pérdida)
+- `drivers`: `photo`, `car_photo`, `vehicle_make`, `vehicle_model`, `vehicle_color`, `vehicle_seats`, `bio`, `show_public`, `archived_at`.
+- `reservations`: `source` (`qr`, `conductores`, `web`).
+- Tabla nueva `settings` (`admin_whatsapp`, `admin_name`).
+
+**Verificación**
+- Todas las rutas anteriores siguen respondiendo igual (prueba con copia de la base de datos).
+- Fotos: JPG y PNG aceptados; archivo falso y tipo no permitido rechazados.
+- Eliminar: sin reasignar → error; reasignar a sí mismo → error; eliminarse a sí mismo → error; con reasignación → la reserva
+  pasa al otro conductor con la nota «[Reasignada de …]», su `/codigo` da 404, desaparece del panel y de la web, y no puede entrar.
+- Capturas revisadas: inicio, página Conductores, formulario vía Conductores (WhatsApp del admin), login con «← Inicio»,
+  lista y editor de conductores.
+
+**Pendientes / notas**
+- Al publicar, definir `PUBLIC_URL` para que el QR del panel use el dominio real.
+- En Railway las fotos se guardan en `/data/uploads` (dentro del volumen).
+- No hay opción de «restaurar» un conductor eliminado; si se necesita, se puede añadir.
 
 ### 2026-12-12 — v0.0.2 · Arreglo del botón «Iniciar sesión»
 

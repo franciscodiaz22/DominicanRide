@@ -3,6 +3,29 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versionado semántico](https://semver.org/lang/es/).
 Cada versión tiene su etiqueta de git (`v0.0.1`, `v0.0.2`, …).
 
+## [v0.1.0] — 2026-12-12
+
+### Añadido
+- Página pública **Conductores** (`/conductores`): foto del conductor y del vehículo, nombre completo, vehículo,
+  descripción y botón «Reservar con …». Botón «Conductores» en el menú, el inicio y el pie.
+- Las reservas hechas desde la página Conductores se guardan para el conductor elegido y abren el
+  **WhatsApp general del administrador** (configurable en el panel).
+- Botón **← Inicio** en la esquina superior izquierda del inicio de sesión del panel.
+- Panel → Conductores → Editar: **QR actual** con descarga, **fotos** del conductor y del vehículo,
+  datos públicos del vehículo y descripción, y opción de ocultarlo de la página pública.
+- **Eliminar conductor** (archivar) con reasignación de sus reservas pendientes y confirmadas.
+- Las reservas registran su origen (QR, página Conductores o web).
+- Variable `PUBLIC_URL` para que los QR del panel usen el dominio real.
+
+### Cambiado
+- `src/app.js` dividido en `src/routes/` (public, auth, driver, admin) y módulos de apoyo.
+- Estilos y logo de la página pública movidos a `public/css/site.css` y `public/img/logo.svg`.
+- «Hazte conductor» escribe al WhatsApp general del administrador.
+- Mejor contraste de botones del panel en modo oscuro.
+
+### Base de datos
+- Migración automática y sin pérdida de datos: columnas nuevas en `drivers` y `reservations`, tabla `settings`.
+
 ## [v0.0.2] — 2026-12-12
 
 ### Corregido

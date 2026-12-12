@@ -1,6 +1,6 @@
 {
   "name": "dominican-ride",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "description": "Sitio y backend de Dominican Ride: reservas por conductor, panel privado y QR.",
   "main": "src/server.js",
   "scripts": {

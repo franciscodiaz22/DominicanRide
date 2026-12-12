@@ -40,9 +40,10 @@ Al primer arranque se crean los conductores y las **contraseñas temporales sale
 ## Publicarlo (recomendado: Railway, unos 5 USD al mes)
 1. Sube esta carpeta a un repositorio **privado** de GitHub.
 2. En railway.app: New Project → Deploy from GitHub repo.
-3. En Variables agrega: `NODE_ENV=production`, `JWT_SECRET` (larga y aleatoria), `DB_PATH=/data/dominican.db`
+3. En Variables agrega: `NODE_ENV=production`, `JWT_SECRET` (larga y aleatoria), `DB_PATH=/data/dominican.db`,
+   `PUBLIC_URL=https://tudominio.com` (para que los QR del panel usen tu dominio)
    y, si quieres, `INITIAL_ADMIN_PASSWORD`.
-4. Agrega un **Volume** montado en `/data` (ahí vive la base de datos; sin volumen se pierde en cada despliegue).
+4. Agrega un **Volume** montado en `/data` (ahí viven la base de datos y las fotos en `/data/uploads`; sin volumen se pierden en cada despliegue).
 5. En Settings → Domains conecta tu dominio (por ejemplo dominicanride.com). HTTPS es automático.
 6. Mira los **Logs**: ahí aparecen las contraseñas temporales de cada conductor. Cada uno entra a `/panel`
    y las cambia en "Mi cuenta".
@@ -59,8 +60,18 @@ un celular antes de pegarlo en el vehículo.
 - **Conductor que sale**: Editar → desmarcar "Cuenta activa". Su QR deja de funcionar y sus reservas se conservan.
 
 ## Estructura
-    src/server.js   arranque          src/app.js    rutas y API
-    src/db.js       tablas SQLite     src/auth.js   sesiones
-    src/seed.js     conductores iniciales (edítalo si cambian nombres o números)
-    public/         sitio (index.html) y panel (panel.html/css/js)
+    src/server.js        arranque                  src/app.js        seguridad, middleware y montaje de rutas
+    src/routes/          public, auth, driver (/api/me), admin (/api/admin)
+    src/db.js            tablas SQLite + migraciones   src/auth.js   sesiones
+    src/settings.js      WhatsApp general del admin    src/uploads.js  fotos (data/uploads)
+    src/reservations.js  reservas                  src/visits.js     visitas por QR
+    src/seed.js          conductores iniciales (edítalo si cambian nombres o números)
+    public/index.html    inicio y formulario       public/conductores.html + js/conductores.js  página Conductores
+    public/css/site.css  estilos del sitio         public/img/logo.svg  logo
+    public/panel.*       panel privado
     scripts/make-qr.js   generador de QR
+    docs/                manual de usuario, bitácora y planes de versión
+
+## Ramas de git
+    main        solo versiones publicadas (etiquetas vX.Y.Z)
+    develop     integración; cada cambio entra por una rama feature/… y se une con merge
