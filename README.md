@@ -1,0 +1,61 @@
+# Dominican Ride
+
+Sitio de reservas + backend para 4–5 conductores. Cada conductor tiene su QR; el cliente que lo escanea
+solo ve y reserva con ese conductor, y la reserva queda guardada en el panel de ese conductor
+(además de llegarle por WhatsApp).
+
+## Qué incluye
+- **Sitio** (`public/index.html`): el que ya diseñamos. Carga los conductores desde el servidor.
+- **QR limpio**: `tudominio.com/edwin` abre la página con Edwin y cuenta el escaneo.
+- **Reservas guardadas** en base de datos (SQLite) con estados: pendiente, confirmada, completada, cancelada.
+- **Panel privado** en `tudominio.com/panel`: cada conductor ve **solo sus** reservas, las confirma o cancela,
+  escribe al cliente por WhatsApp con un mensaje ya armado, agrega notas privadas y ve sus escaneos de QR.
+- **Cada conductor crea su propio usuario**, pero solo con una **invitación de un solo uso** que genera el administrador
+  (panel → Invitaciones → enlace por WhatsApp, vence en 7 días). El conductor elige su código de QR y su contraseña.
+  Así nadie ajeno puede registrarse.
+- **Control de visitas por QR** (panel → Visitas): cuántas personas entraron por el QR de cada conductor, cuántas son nuevas
+  y cuántas volvieron, cuántas tocaron WhatsApp, cuántas hicieron una reserva, desde qué dispositivo y por cuál origen,
+  gráfico por día y lista de las últimas visitas. Se puede descargar todo en Excel (CSV).
+- **Administrador** (Jael): ve todas las reservas, agrega/edita/desactiva conductores y cambia números sin tocar código.
+- **Seguridad**: contraseñas con bcrypt, sesión en cookie httpOnly, límite de intentos de login y de reservas por IP,
+  validación de todos los datos, protección contra XSS e inyección SQL, cabeceras de seguridad (helmet).
+
+## Privacidad de las visitas
+No se guarda el nombre, el teléfono ni la IP de quien solo visita. Cada visitante recibe un identificador aleatorio en su
+navegador y la IP solo se usa para generar un código irreversible que cambia cada día. Los robots y buscadores no se cuentan.
+Los datos de una reserva (nombre, teléfono, recogida) sí se guardan, porque el cliente los envía para reservar. Conviene
+poner un aviso de privacidad en la página; pídeme que lo agregue y lo redacto.
+
+## Probarlo en tu computadora
+    npm install
+    JWT_SECRET=cualquier-cosa-larga npm start
+    # abre http://localhost:3000   y   http://localhost:3000/panel
+Al primer arranque se crean los conductores y las **contraseñas temporales salen en la consola** (solo esa vez).
+
+## Publicarlo (recomendado: Railway, unos 5 USD al mes)
+1. Sube esta carpeta a un repositorio **privado** de GitHub.
+2. En railway.app: New Project → Deploy from GitHub repo.
+3. En Variables agrega: `NODE_ENV=production`, `JWT_SECRET` (larga y aleatoria), `DB_PATH=/data/dominican.db`
+   y, si quieres, `INITIAL_ADMIN_PASSWORD`.
+4. Agrega un **Volume** montado en `/data` (ahí vive la base de datos; sin volumen se pierde en cada despliegue).
+5. En Settings → Domains conecta tu dominio (por ejemplo dominicanride.com). HTTPS es automático.
+6. Mira los **Logs**: ahí aparecen las contraseñas temporales de cada conductor. Cada uno entra a `/panel`
+   y las cambia en "Mi cuenta".
+
+## Generar los QR finales
+    npm run qr -- https://dominicanride.com jael edwin ezequiel wilfredo
+Crea un PNG por conductor en `qr/`, listo para imprimir. Imprime a mínimo 5 × 5 cm y prueba cada uno con
+un celular antes de pegarlo en el vehículo.
+
+## Mantenimiento
+- **Respaldo**: copia el archivo `dominican.db` de vez en cuando (Railway permite descargar el volumen).
+- **Nuevo conductor**: panel → Conductores → Agregar. Luego `npm run qr -- https://tudominio.com codigo`.
+- **Cambió el número de un conductor**: panel → Conductores → Editar. El QR no cambia.
+- **Conductor que sale**: Editar → desmarcar "Cuenta activa". Su QR deja de funcionar y sus reservas se conservan.
+
+## Estructura
+    src/server.js   arranque          src/app.js    rutas y API
+    src/db.js       tablas SQLite     src/auth.js   sesiones
+    src/seed.js     conductores iniciales (edítalo si cambian nombres o números)
+    public/         sitio (index.html) y panel (panel.html/css/js)
+    scripts/make-qr.js   generador de QR
