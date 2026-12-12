@@ -1,0 +1,21 @@
+# Dependencias
+node_modules/
+
+# Base de datos local (contiene reservas y datos personales)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# QR generados (se regeneran con npm run qr)
+qr/
+
+# Variables de entorno y secretos
+.env
+.env.*
+
+# Sistema operativo / editores
+.DS_Store
+.vscode/
+.idea/
+*.log
