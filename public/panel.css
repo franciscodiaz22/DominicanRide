@@ -50,8 +50,10 @@ label.check{display:flex;align-items:center;gap:8px;font-size:.95rem;color:var(-
 .thumb{width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none}
 .thumb.empty{display:grid;place-items:center;background:var(--red);color:#fff;font-weight:800}
 .qr-block{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-top:10px;padding:12px;border:1px dashed var(--line);border-radius:12px}
-.qr-block img{background:#fff;border-radius:8px;width:180px;height:180px}
+.qr-img{background:#fff;border-radius:10px;width:200px;height:200px;flex:none;object-fit:contain}
+.qr-img.empty{display:grid;place-items:center;background:var(--bg);border:2px dashed var(--line);color:var(--muted);font-weight:700}
 .qr-block a.btn{display:inline-block;text-decoration:none}
+.btn:disabled{opacity:.6;cursor:wait}
 .photo-block{margin-top:12px}
 .ph{margin:6px 0 8px;border-radius:12px;overflow:hidden;background:var(--bg);border:1px solid var(--line);display:grid;place-items:center;color:var(--muted)}
 .ph.driver{width:140px;height:140px;border-radius:50%}

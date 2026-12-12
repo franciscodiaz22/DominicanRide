@@ -2,8 +2,8 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
-const QRCode = require('qrcode');
 const uploads = require('../uploads');
+const qr = require('../qr');
 const db = require('../db');
 const v = require('../validate');
 const settings = require('../settings');
@@ -33,15 +33,23 @@ const photoUrl = (f) => (f ? '/uploads/' + f : null);
 r.get('/drivers', (req, res) => {
   const rows = db.prepare(
     `SELECT d.id, d.slug, d.name, d.full_name, d.phone, d.is_admin, d.active, d.show_public,
-       d.photo, d.car_photo, d.vehicle_make, d.vehicle_model, d.vehicle_color, d.vehicle_seats, d.bio,
+       d.photo, d.car_photo, d.qr_file, d.qr_target, d.vehicle_make, d.vehicle_model, d.vehicle_color, d.vehicle_seats, d.bio,
        (SELECT COUNT(*) FROM reservations WHERE driver_id = d.id) AS reservations,
        (SELECT COUNT(*) FROM reservations WHERE driver_id = d.id AND status IN ('pendiente','confirmada')) AS active_reservations,
        (SELECT COUNT(*) FROM visits WHERE driver_id = d.id) AS visits
      FROM drivers d WHERE d.archived_at IS NULL ORDER BY d.id`
   ).all();
-  res.json(rows.map((d) => ({ ...d, photo: photoUrl(d.photo), car_photo: photoUrl(d.car_photo) })));
+  res.json(
+    rows.map(({ qr_file, ...d }) => ({
+      ...d,
+      photo: photoUrl(d.photo),
+      car_photo: photoUrl(d.car_photo),
+      qr: qr.exists(qr_file) ? photoUrl(qr_file) : null,
+      qr_expected: `${qr.baseUrl(req)}/${d.slug}`, // si no coincide con qr_target, conviene volver a crearlo
+    }))
+  );
 });
-r.post('/drivers', (req, res) => {
+r.post('/drivers', async (req, res) => {
   const b = req.body || {};
   const slug = v.str(b.slug, 30).toLowerCase();
   const name = v.str(b.name, 40), full = v.str(b.full_name, 80), phone = v.digits(b.phone);
@@ -54,6 +62,7 @@ r.post('/drivers', (req, res) => {
   const info = db.prepare('INSERT INTO drivers (slug, name, full_name, phone, password_hash, is_admin) VALUES (?,?,?,?,?,?)').run(
     slug, name, full, phone, bcrypt.hashSync(pass, 10), b.is_admin ? 1 : 0
   );
+  await qr.generateQuietly(info.lastInsertRowid, qr.baseUrl(req)); // el QR se crea solo al agregar el conductor
   res.status(201).json({ ok: true, id: info.lastInsertRowid });
 });
 r.patch('/drivers/:id', (req, res) => {
@@ -112,19 +121,14 @@ r.delete('/drivers/:id/photo/:kind', (req, res) => {
   res.json({ ok: true });
 });
 
-// QR actual del conductor. Usa PUBLIC_URL si está definida (ej. https://dominicanride.com); si no, el dominio de esta petición.
-r.get('/drivers/:id/qr.png', async (req, res, next) => {
-  const d = db.prepare('SELECT slug FROM drivers WHERE id = ? AND archived_at IS NULL').get(Number(req.params.id));
+// QR del conductor: crear (o volver a crear) la imagen. Se usa para los conductores que aún no tienen QR
+// o si cambió el dominio. El QR siempre abre tudominio.com/<código>.
+r.post('/drivers/:id/qr', async (req, res, next) => {
+  const d = db.prepare('SELECT id FROM drivers WHERE id = ? AND archived_at IS NULL').get(Number(req.params.id));
   if (!d) return res.status(404).json({ error: 'No existe' });
-  const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
   try {
-    const png = await QRCode.toBuffer(`${base}/${d.slug}`, {
-      width: 800, margin: 3, errorCorrectionLevel: 'Q', color: { dark: '#0c1d4a', light: '#ffffff' },
-    });
-    res.set('Content-Type', 'image/png');
-    res.set('Cache-Control', 'no-store');
-    if (req.query.download) res.set('Content-Disposition', `attachment; filename="qr_${d.slug}.png"`);
-    res.send(png);
+    const out = await qr.generate(d.id, qr.baseUrl(req));
+    res.json({ ok: true, qr: '/uploads/' + out.file, qr_target: out.target });
   } catch (e) {
     next(e);
   }

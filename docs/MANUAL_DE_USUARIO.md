@@ -107,14 +107,19 @@ Esta sección controla también todo lo que se ve en la página pública **Condu
 - **Editar** un conductor:
   - Nombre, WhatsApp y **contraseña nueva** (si la olvidó; mínimo 8 caracteres). El QR **no cambia** al editar el número.
   - **Cuenta activa**: desmárcala para pausar a un conductor; su QR deja de funcionar y sus reservas se conservan.
-  - **Código QR** (debajo de «Cuenta activa»): la imagen actual de su QR, la dirección que abre y el botón **Descargar QR**.
+  - **Código QR** (debajo de «Cuenta activa»): la imagen de su QR y la dirección que abre.
+    - A un conductor **nuevo** el QR se le crea solo al agregarlo.
+    - A un conductor que **ya existía** y no tiene QR le aparece **Crear QR**: púlsalo y la imagen aparece al momento.
+    - **Descargar QR** guarda la imagen PNG para imprimir. **Volver a crear** genera otra (por ejemplo, si cambiaste de dominio;
+      si el QR apunta a otro dominio, el panel lo avisa en rojo).
   - **Página pública «Conductores»**:
     - **Mostrar en la página Conductores**: desmárcalo para ocultarlo sin desactivar su cuenta.
     - **Foto del conductor** y **foto del vehículo**: pulsa **Cambiar foto**, elige la imagen y se guarda al momento.
       **Quitar** la elimina. Se aceptan JPG, PNG y WebP; las fotos grandes se reducen solas.
     - **Marca, modelo, color, pasajeros** y **descripción corta** (máx. 300 caracteres). Pulsa **Guardar**.
-  - **Eliminar conductor** (al final de la ficha):
-    1. Pulsa **Eliminar conductor**.
+  - **Eliminar conductor**: pulsa **Eliminar** en su fila de la lista (o **Eliminar conductor** al final de su ficha).
+    En tu propia cuenta de administrador no aparece, porque no puedes eliminarte a ti mismo.
+    1. Se abre el aviso de confirmación.
     2. Si tiene reservas **pendientes o confirmadas**, elige a qué conductor se le pasan.
     3. Pulsa **Sí, eliminar conductor**.
 
@@ -134,7 +139,7 @@ En las reservas, el origen aparece junto a los datos: **Vía QR** o **Vía pági
 
 ### 4.1 Generar los QR para imprimir
 
-La forma más fácil es **Conductores → Editar → Descargar QR**. También se pueden generar todos de una vez
+La forma más fácil es **Conductores → Editar → Descargar QR** (si no tiene, pulsa antes **Crear QR**). También se pueden generar todos de una vez
 desde la carpeta del proyecto:
 
 ```

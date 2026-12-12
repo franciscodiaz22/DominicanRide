@@ -48,6 +48,38 @@ Las entradas nuevas van **arriba**. El detalle de cambios por versión está en 
 
 ## Entradas
 
+### 2026-12-12 — v0.1.0 · Corrección: QR visual y botón Eliminar
+
+**Problema reportado**
+1. El QR se mostraba como un enlace; debía ser un QR visual que se cree solo al agregar un conductor, y para los que
+   ya existían, poder crearlo.
+2. No se veía el botón para eliminar conductores.
+
+**Causa**
+- El QR se dibujaba al vuelo y no quedaba guardado; no había forma de «crearlo» para un conductor existente.
+- El servidor dejaba que el navegador guardara `panel.js` durante 1 hora, así que tras actualizar se podía seguir viendo
+  el panel viejo (sin QR ni Eliminar).
+- «Eliminar» solo estaba al final de la ficha y oculto en la cuenta propia; además el panel comparaba por `id`, que no conoce,
+  así que no detectaba bien la cuenta propia.
+
+**Qué se hizo y dónde** (rama `fix/qr-visual-y-eliminar`)
+| Cambio | Archivo |
+|---|---|
+| Nuevo módulo del QR: genera el PNG en `uploads/` y lo guarda en el conductor | `src/qr.js` |
+| Columnas `qr_file` y `qr_target` en `drivers` (migración automática) | `src/db.js` |
+| QR automático al agregar un conductor y al registrarse con invitación | `src/routes/admin.js` (`POST /drivers`), `src/routes/auth.js` (`/register`) |
+| `POST /api/admin/drivers/:id/qr` para «Crear QR» / «Volver a crear» (sustituye a `GET …/qr.png`) | `src/routes/admin.js` |
+| Bloque del QR: imagen, Crear QR, Descargar, Volver a crear y aviso de dominio | `public/panel.js` → `qrBlock()` |
+| Botón «Eliminar» en cada fila de la lista; aviso explicativo en la cuenta propia | `public/panel.js` → `conductoresView()` / `edit()` |
+| La cuenta propia se detecta por código (`slug`) | `public/panel.js` |
+| HTML, JS y CSS con `Cache-Control: no-cache` | `src/app.js` |
+
+**Verificación**
+- Conductores existentes: sin QR → «Crear QR» → imagen visible y descargable (PNG 1000 × 1000).
+- Conductor nuevo: su QR aparece creado automáticamente.
+- «Eliminar» aparece en todas las filas menos en la del administrador; en su ficha se explica por qué.
+- `panel.js`, `/panel` y `/conductores` responden con `Cache-Control: no-cache`.
+
 ### 2026-12-12 — v0.1.0 · Página Conductores y administración de conductores
 
 **Pedido**

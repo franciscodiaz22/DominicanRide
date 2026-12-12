@@ -5,6 +5,7 @@ const db = require('../db');
 const auth = require('../auth');
 const v = require('../validate');
 const { limiter } = require('../helpers');
+const qr = require('../qr');
 
 const r = express.Router();
 
@@ -36,7 +37,7 @@ r.post('/password', auth.requireAuth, limiter(15, 10, 'Demasiados intentos'), (r
   res.json({ ok: true });
 });
 
-r.post('/register', limiter(60, 10, 'Demasiados intentos. Intenta más tarde.'), (req, res) => {
+r.post('/register', limiter(60, 10, 'Demasiados intentos. Intenta más tarde.'), async (req, res) => {
   const b = req.body || {};
   const code = v.str(b.code, 30).toUpperCase();
   const slug = v.str(b.slug, 30).toLowerCase();
@@ -58,6 +59,7 @@ r.post('/register', limiter(60, 10, 'Demasiados intentos. Intenta más tarde.'),
   });
   const out = create();
   if (out.error) return res.status(out.status).json({ error: out.error });
+  await qr.generateQuietly(out.id, qr.baseUrl(req)); // su QR queda listo para el administrador
   auth.issue(res, { id: out.id });
   res.status(201).json({ ok: true });
 });

@@ -40,18 +40,28 @@ app.use('/api/admin', require('./routes/admin'));
 app.use('/api', (req, res) => res.status(404).json({ error: 'No encontrado' }));
 
 /* ---------- Sitio y panel ---------- */
-app.get('/panel', (req, res) => res.sendFile(path.join(PUBLIC, 'panel.html')));
-app.get('/conductores', (req, res) => res.sendFile(path.join(PUBLIC, 'conductores.html')));
+const fresh = { headers: { 'Cache-Control': 'no-cache' } };
+app.get('/panel', (req, res) => res.sendFile(path.join(PUBLIC, 'panel.html'), fresh));
+app.get('/conductores', (req, res) => res.sendFile(path.join(PUBLIC, 'conductores.html'), fresh));
 // Fotos de conductores y vehículos (se guardan junto a la base de datos, en DATA/uploads)
 app.use('/uploads', express.static(path.join(db.dir, 'uploads'), { maxAge: '7d', fallthrough: false }));
-app.use(express.static(PUBLIC, { index: 'index.html', maxAge: '1h' }));
+// HTML, JS y CSS se revalidan siempre (así una actualización se ve al momento); imágenes se guardan 1 hora.
+app.use(
+  express.static(PUBLIC, {
+    index: 'index.html',
+    maxAge: '1h',
+    setHeaders: (res, file) => {
+      if (/\.(html|js|css)$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
+    },
+  })
+);
 // QR limpio: dominio.com/edwin  → cuenta el escaneo y muestra la página con ese conductor
 app.get('/:slug', (req, res, next) => {
   const d = activeBySlug(req.params.slug.toLowerCase());
   if (!d) return next();
-  res.sendFile(path.join(PUBLIC, 'index.html'));
+  res.sendFile(path.join(PUBLIC, 'index.html'), fresh);
 });
-app.use((req, res) => res.status(404).sendFile(path.join(PUBLIC, 'index.html')));
+app.use((req, res) => res.status(404).sendFile(path.join(PUBLIC, 'index.html'), fresh));
 
 app.use((err, req, res, next) => {
   console.error(err);

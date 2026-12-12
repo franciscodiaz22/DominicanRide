@@ -200,7 +200,10 @@
             h('td', {}, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, [thumb, h('div', {}, [h('b', {}, d.full_name), h('br'),
               h('span', { class: 'muted' }, '/' + d.slug + (d.is_admin ? ' · admin' : '') + (d.active ? '' : ' · inactivo') + (d.show_public ? '' : ' · oculto en la web'))])])),
             h('td', {}, d.phone), h('td', {}, d.reservations + ' res. · ' + d.visits + ' visitas'),
-            h('td', {}, [h('button', { class: 'btn ghost', type: 'button', onclick: function () { edit(d); } }, 'Editar')])
+            h('td', {}, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, [
+              h('button', { class: 'btn ghost', type: 'button', onclick: function () { edit(d); } }, 'Editar'),
+              d.slug === state.me.slug ? '' : h('button', { class: 'btn ghost danger', type: 'button', onclick: function () { edit(d, true); } }, 'Eliminar')
+            ]))
           ]);
         });
         box.replaceChildren(
@@ -252,19 +255,43 @@
       ]);
     }
 
-    // QR actual del conductor (debajo de «Cuenta activa»).
+    // QR del conductor (debajo de «Cuenta activa»): imagen guardada, crear/volver a crear y descargar.
     function qrBlock(d) {
-      var src = '/api/admin/drivers/' + d.id + '/qr.png';
-      var link = location.origin + '/' + d.slug;
-      return h('div', { class: 'qr-block' }, [
-        h('img', { src: src + '?t=' + Date.now(), alt: 'Código QR de ' + d.full_name, width: '180', height: '180' }),
-        h('div', {}, [
-          h('b', {}, 'Código QR'),
-          h('p', { class: 'muted', style: 'margin:2px 0 8px;word-break:break-all' }, ['Abre: ', h('a', { href: '/' + d.slug, target: '_blank', rel: 'noopener' }, link)]),
-          h('a', { class: 'btn', href: src + '?download=1', download: 'qr_' + d.slug + '.png' }, 'Descargar QR'),
-          h('p', { class: 'muted', style: 'margin:8px 0 0' }, 'Imprímelo a mínimo 5 × 5 cm. En producción define PUBLIC_URL para que el QR use tu dominio.')
-        ])
-      ]);
+      var box = h('div', { class: 'qr-block' });
+      var msg = h('p', { class: 'muted', role: 'status', style: 'margin:8px 0 0' });
+      function create(btn) {
+        btn.disabled = true; msg.textContent = 'Creando QR…';
+        api('POST', '/api/admin/drivers/' + d.id + '/qr').then(function (r) {
+          d.qr = r.qr; d.qr_target = r.qr_target; draw(); msg.textContent = 'QR listo.';
+        }).catch(function (x) { btn.disabled = false; msg.textContent = x.message; });
+      }
+      function draw() {
+        if (!d.qr) {
+          var b1 = h('button', { class: 'btn red', type: 'button', onclick: function () { create(b1); } }, 'Crear QR');
+          box.replaceChildren(
+            h('div', { class: 'qr-img empty' }, h('span', {}, 'Sin QR')),
+            h('div', {}, [h('b', {}, 'Código QR'), h('p', { class: 'muted', style: 'margin:2px 0 10px' }, 'Este conductor todavía no tiene su QR.'), b1, msg])
+          );
+          return;
+        }
+        var outdated = d.qr_target && d.qr_expected && d.qr_target !== d.qr_expected;
+        var b2 = h('button', { class: 'btn ghost', type: 'button', onclick: function () {
+          if (confirm('¿Crear un QR nuevo? El QR impreso anterior seguirá funcionando si el dominio no cambió.')) create(b2);
+        } }, 'Volver a crear');
+        box.replaceChildren(
+          h('img', { class: 'qr-img', src: d.qr, alt: 'Código QR de ' + d.full_name }),
+          h('div', {}, [
+            h('b', {}, 'Código QR'),
+            h('p', { class: 'muted', style: 'margin:2px 0 10px;word-break:break-all' }, ['Al escanearlo abre: ', h('a', { href: d.qr_target, target: '_blank', rel: 'noopener' }, d.qr_target)]),
+            outdated ? h('p', { class: 'err', style: 'margin:0 0 10px' }, 'Este QR apunta a otro dominio. Pulsa «Volver a crear» para que use ' + d.qr_expected.replace(/\/[^/]*$/, '') + '.') : '',
+            h('div', { class: 'row' }, [h('a', { class: 'btn', href: d.qr, download: 'qr_' + d.slug + '.png' }, 'Descargar QR'), b2]),
+            h('p', { class: 'muted', style: 'margin:8px 0 0' }, 'Imprímelo a mínimo 5 × 5 cm y pruébalo con un celular antes de pegarlo.'),
+            msg
+          ])
+        );
+      }
+      draw();
+      return box;
     }
 
     // Eliminar (archivar) con reasignación de reservas activas.
@@ -294,7 +321,7 @@
       return h('div', { class: 'card danger-zone' }, [h('b', {}, 'Eliminar conductor'), h('div', { style: 'margin-top:8px' }, [start, confirmBox])]);
     }
 
-    function edit(d) {
+    function edit(d, goDelete) {
       var f = {};
       function field(id, label, val, type, extra) {
         f[id] = h('input', Object.assign({ id: 'f' + id, type: type || 'text', value: val == null ? '' : val }, extra || {}));
@@ -352,9 +379,15 @@
         ])
       ]);
       var kids = [form];
-      if (d && d.id !== state.me.id) kids.push(deleteBlock(d));
+      if (d && d.slug !== state.me.slug) kids.push(deleteBlock(d));
+      else if (d) kids.push(h('div', { class: 'card danger-zone' }, [h('b', {}, 'Eliminar conductor'),
+        h('p', { class: 'muted', style: 'margin:8px 0 0' }, 'Esta es tu propia cuenta de administrador: no puedes eliminarte a ti mismo. Para eliminar a otro conductor, abre su ficha con «Editar».')]));
       box.replaceChildren.apply(box, kids);
-      window.scrollTo(0, 0);
+      if (goDelete && kids[1]) {
+        var startBtn = kids[1].querySelector('button');
+        if (startBtn) startBtn.click();
+        kids[1].scrollIntoView({ block: 'center' });
+      } else window.scrollTo(0, 0);
     }
     load();
     return box;

@@ -11,7 +11,11 @@ Cada versión tiene su etiqueta de git (`v0.0.1`, `v0.0.2`, …).
 - Las reservas hechas desde la página Conductores se guardan para el conductor elegido y abren el
   **WhatsApp general del administrador** (configurable en el panel).
 - Botón **← Inicio** en la esquina superior izquierda del inicio de sesión del panel.
-- Panel → Conductores → Editar: **QR actual** con descarga, **fotos** del conductor y del vehículo,
+- **QR visual de cada conductor**: imagen PNG guardada que se crea sola al agregar un conductor (también al registrarse
+  con invitación). Para los conductores que ya existían, botón **Crear QR**; además **Descargar QR** y **Volver a crear**,
+  con aviso si el QR apunta a otro dominio.
+- Botón **Eliminar** en cada fila de la lista de conductores (excepto en la cuenta propia del administrador).
+- Panel → Conductores → Editar: **fotos** del conductor y del vehículo,
   datos públicos del vehículo y descripción, y opción de ocultarlo de la página pública.
 - **Eliminar conductor** (archivar) con reasignación de sus reservas pendientes y confirmadas.
 - Las reservas registran su origen (QR, página Conductores o web).
@@ -22,6 +26,7 @@ Cada versión tiene su etiqueta de git (`v0.0.1`, `v0.0.2`, …).
 - Estilos y logo de la página pública movidos a `public/css/site.css` y `public/img/logo.svg`.
 - «Hazte conductor» escribe al WhatsApp general del administrador.
 - Mejor contraste de botones del panel en modo oscuro.
+- Las páginas, el JS y el CSS ya no se guardan 1 hora en el navegador: cada actualización se ve al recargar.
 
 ### Base de datos
 - Migración automática y sin pérdida de datos: columnas nuevas en `drivers` y `reservations`, tabla `settings`.
