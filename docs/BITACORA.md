@@ -15,12 +15,13 @@ Las entradas nuevas van **arriba**. El detalle de cambios por versión está en 
 | `src/routes/auth.js` | `/api/auth/*`: login, logout, mi cuenta, contraseña, registro con invitación |
 | `src/routes/driver.js` | `/api/me/*`: reservas, resumen y visitas del conductor que inició sesión |
 | `src/routes/admin.js` | `/api/admin/*`: reservas, conductores (fotos, QR, archivar), invitaciones, visitas y ajustes |
-| `src/db.js` | Conexión SQLite, tablas y migraciones |
+| `src/db.js` | Conexión a MySQL (pool `mysql2`), ayudas `all/get/run/tx`, creación de tablas y migraciones |
+| `src/config.js` | Carga `.env` si existe (en Hostinger las variables vienen de hPanel) |
 | `src/auth.js` | Sesiones (JWT en cookie), protección de rutas y de administrador |
-| `src/helpers.js` | Límites por IP, conductor activo por código, middleware de administrador |
+| `src/helpers.js` | Límites por IP, conductor activo por código, middleware de administrador y `router()` para rutas async |
 | `src/reservations.js` | Listar, resumir y actualizar reservas |
 | `src/settings.js` | Ajustes editables (WhatsApp general del administrador) |
-| `src/uploads.js` | Guardado y validación de fotos en `data/uploads/` |
+| `src/uploads.js` | Validación y guardado de fotos y QR en la tabla `files` de MySQL; los sirve en `/uploads/…` |
 | `src/seed.js` | Conductores iniciales y contraseñas temporales del primer arranque |
 | `src/visits.js` | Registro y estadísticas de visitas por QR |
 | `src/validate.js` | Validación de datos y códigos reservados |
@@ -29,22 +30,25 @@ Las entradas nuevas van **arriba**. El detalle de cambios por versión está en 
 | `public/css/site.css`, `public/img/logo.svg` | Estilos y logo compartidos del sitio |
 | `public/panel.html`, `panel.css`, `panel.js` | Panel privado de conductores y administrador |
 | `scripts/make-qr.js` | Generador de códigos QR (`npm run qr`) |
-| `database/README.md` | Guía para desplegar, respaldar y restaurar la base de datos a mano en un hosting |
-| `database/schema.sql` | Esquema completo y comentado de la base (SQLite) |
-| `database/scripts/` | `crear.js`, `verificar.js`, `respaldar.js`, `restaurar.js` (`npm run db:*`) y `comun.js` |
+| `database/README.md` | Guía de la base MySQL: conexión, comandos, respaldos y cómo llevar los datos a Hostinger |
+| `database/schema.sql` | Esquema MySQL completo y comentado; el servidor lo ejecuta al arrancar |
+| `database/scripts/` | `crear.js`, `verificar.js`, `respaldar.js`, `restaurar.js`, `migrar-desde-sqlite.js` (`npm run db:*`) y `comun.js` |
 | `src/qr.js` | Genera y guarda la imagen QR de cada conductor |
 | `docs/MANUAL_DE_USUARIO.md` | Manual para clientes, conductores y administrador |
 | `docs/BITACORA.md` | Esta bitácora |
-| `docs/PLAN_v0.1.0.md` | Plan y decisiones de la versión 0.1.0 |
+| `docs/PLAN_v0.1.0.md`, `docs/PLAN_v0.2.0.md` | Plan y decisiones de cada versión |
+| `docs/DESPLIEGUE_HOSTINGER.md` | Publicar en Hostinger desde GitHub, paso a paso |
+| `.env.example` | Todas las variables de entorno explicadas (copiar como `.env`) |
+| `.env` | Datos de tu MySQL local y `JWT_SECRET` (**no se sube a git**) |
 | `CHANGELOG.md` | Historial de versiones |
 | `README.md` | Instalación, publicación, mantenimiento y ramas |
-| `data/` | Base de datos y fotos/QR (`data/uploads/`) (**no se sube a git**) |
-| `database/salida/`, `database/respaldos/` | Bases creadas y respaldos (**no se suben a git**) |
+| `data/` | Base SQLite **anterior** a v0.2.0, solo como origen de `npm run db:migrar` (**no se sube a git**) |
+| `database/respaldos/` | Respaldos `.sql` (**no se suben a git**) |
 | `qr/` | PNG generados de los QR (**no se sube a git**) |
 
 ## Cómo se versiona
 
-- Versión actual: **v0.1.0** (en `develop`; pendiente de pasar a `main`) (en `package.json` y como etiqueta de git).
+- Versión actual: **v0.2.0** (en `develop`; pendiente de pasar a `main`) (en `package.json` y como etiqueta de git).
 - Cada versión nueva: actualizar `package.json`, añadir la sección en `CHANGELOG.md`, añadir la entrada en esta bitácora y crear la etiqueta `vX.Y.Z`.
 - Los commits se hacen con la identidad de git del autor del proyecto o de sus colaboradores.
 - Ramas: `main` (versiones publicadas) ← `develop` (integración) ← `feature/…` (un cambio por rama, unido con `merge --no-ff`).
@@ -52,6 +56,40 @@ Las entradas nuevas van **arriba**. El detalle de cambios por versión está en 
 ---
 
 ## Entradas
+
+### 2026-12-15 — v0.2.0 · Paso a MySQL y despliegue en Hostinger
+
+**Pedido**
+Publicar el proyecto en Hostinger a través de GitHub, con Node.js y una base de datos compatible.
+Decisiones: plan **Web (Premium o Business)**, **MySQL de Hostinger**, fotos y QR **dentro de MySQL**, MySQL instalado
+en el Mac para desarrollar y **migrar todos los datos** existentes. Plan en [PLAN_v0.2.0.md](PLAN_v0.2.0.md).
+
+**Qué se hizo y dónde**
+| Rama | Archivos | Contenido |
+|---|---|---|
+| `feature/mysql-base` | `src/db.js`, `src/config.js`, `database/schema.sql` | Pool `mysql2` en UTC, ayudas `all/get/run/tx`, `init()` que ejecuta `schema.sql`, `addColumns()` para migraciones; tabla nueva `files` |
+| | `src/*.js`, `src/routes/*.js`, `scripts/make-qr.js` | Todo el acceso a datos pasó a `async/await`; `helpers.router()` envía los errores de rutas async al manejador |
+| | `src/uploads.js`, `src/qr.js` | Fotos y PNG de los QR guardados en `files` y servidos en `/uploads/…` |
+| | `database/scripts/*` | `crear`, `verificar`, `respaldar` (`.sql` importable en phpMyAdmin), `restaurar` y `migrar-desde-sqlite` (`npm run db:migrar`) |
+| `feature/despliegue-hostinger` | `docs/DESPLIEGUE_HOSTINGER.md`, `.env.example`, `README.md`, `.gitignore` | Guía paso a paso, variables, `TRUST_PROXY`, `better-sqlite3` opcional |
+
+**Entorno local**
+- MySQL de Homebrew en el Mac, bases `dominican_ride` (la de trabajo) y `dominican_test` (pruebas), usuario `dominican`.
+- `.env` (no se sube a git) con la conexión y `JWT_SECRET`.
+
+**Verificación**
+- Prueba de punta a punta con 59 comprobaciones contra MySQL: reservas, login, visitas y CSV, ajustes, crear/editar
+  conductores, fotos (subir, servir, reemplazar, rechazar falsas y > 3 MB), QR automático y «Crear QR», invitaciones y registro,
+  eliminar con reasignación, cambio de contraseña. **Todas correctas.**
+- Migración de los datos reales: 5 conductores (incluido «frank» con sus 2 fotos), 5 visitas, 1 evento y 5 imágenes; cantidades iguales.
+- Respaldo `.sql` → restauración con `db:restaurar` y con el cliente `mysql` estándar (como phpMyAdmin): fotos y QR completos.
+- Instalación limpia desde un clon del repositorio, solo con variables de entorno y `NODE_ENV=production` (como Hostinger):
+  crea tablas y conductores, y la sesión usa cookie `Secure`.
+
+**Pendiente del usuario**
+- Crear la base en hPanel, importar el `.sql` y crear la Web App desde GitHub (ver la guía).
+- Tras publicar: **Volver a crear** el QR de cada conductor (los actuales apuntan a `localhost`).
+
 
 ### 2026-12-12 — v0.1.0 · Carpeta para desplegar la base de datos manualmente
 
