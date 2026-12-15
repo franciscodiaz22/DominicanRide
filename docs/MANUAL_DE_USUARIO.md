@@ -148,6 +148,14 @@ npm run qr -- https://tudominio.com jael edwin ezequiel wilfredo
 
 Se crea un PNG por conductor en la carpeta `qr/`. Imprímelo a mínimo **5 × 5 cm** y pruébalo con un celular antes de pegarlo.
 
+### 4.2 Copias de seguridad y publicación
+
+- **Copia de seguridad**: en la carpeta del proyecto ejecuta `npm run db:respaldar`. Se crea un archivo `.sql` en
+  `database/respaldos/` con todo: reservas, conductores, visitas, fotos y QR. Guárdalo fuera del servidor y no lo compartas.
+- En Hostinger también puedes descargar una copia desde **hPanel → Bases de datos → phpMyAdmin → Exportar**.
+- **Publicar o actualizar el sitio**: sigue [DESPLIEGUE_HOSTINGER.md](DESPLIEGUE_HOSTINGER.md). Cada cambio que llega a la
+  rama `main` de GitHub se publica solo.
+
 ---
 
 ## 5. Privacidad
@@ -168,4 +176,5 @@ Se crea un PNG por conductor en la carpeta `qr/`. Imprímelo a mínimo **5 × 5 
 | El enlace de invitación no funciona | Pudo vencer (7 días) o ya se usó. Pide uno nuevo. |
 | "Demasiados intentos" | Espera unos minutos y vuelve a intentarlo. |
 | Un conductor no sale en la página Conductores | En **Conductores → Editar** revisa que estén marcadas **Cuenta activa** y **Mostrar en la página Conductores**. |
-| El QR descargado apunta a `localhost` | En el servidor publicado define la variable `PUBLIC_URL` con tu dominio (ver README). |
+| El QR descargado apunta a `localhost` | En Hostinger define la variable `PUBLIC_URL` con tu dominio y pulsa **Volver a crear** en el QR (ver `docs/DESPLIEGUE_HOSTINGER.md`). |
+| Se borraron las fotos al actualizar la página | No debería pasar: desde la versión 0.2.0 las fotos y QR se guardan en la base de datos. Revisa que la app use la base correcta (`npm run db:verificar`). |

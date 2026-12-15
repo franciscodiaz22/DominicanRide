@@ -1,6 +1,6 @@
 # Plan de la versión v0.1.0 — Conductores públicos y edición desde el panel
 
-Estado: **completado en develop** (pendiente de pasar a `main` como v0.1.0) · Fecha: 2026-12-12
+Estado: **completado en develop** (se publica junto con v0.2.0) · Fecha: 2026-12-12
 
 ## Objetivo
 
