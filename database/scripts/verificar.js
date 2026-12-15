@@ -1,52 +1,57 @@
-// Revisa una base de datos sin modificarla: integridad, tablas, cantidades y conductores.
+// Revisa la base MySQL sin modificarla: conexión, tablas, cantidades, fotos y conductores.
 //
-//   npm run db:verificar                       → la base que usa el servidor (DB_PATH o data/dominican.db)
-//   npm run db:verificar -- ruta/al/archivo.db
-const path = require('path');
-const fs = require('fs');
-const Database = require('better-sqlite3');
-const { defaultDb, positional, fail } = require('./comun');
+//   npm run db:verificar
+const { TABLES, fail, target, connError } = require('./comun');
+const db = require('../../src/db');
 
-const file = path.resolve(positional[0] || defaultDb());
-if (!fs.existsSync(file)) fail(`No existe ${file}`);
-let db, integrity;
-try {
-  db = new Database(file, { readonly: true, fileMustExist: true });
-  integrity = db.pragma('integrity_check', { simple: true });
-} catch (e) {
-  fail(`${file} no es una base de datos SQLite válida (${e.code || e.message}).`);
-}
-console.log('\nArchivo:   ', file);
-console.log('Tamaño:    ', (fs.statSync(file).size / 1024).toFixed(1) + ' KB');
-console.log('Integridad:', integrity === 'ok' ? '✔ ok' : '✖ ' + integrity);
+(async () => {
+  let info;
+  try {
+    info = await db.get('SELECT VERSION() v, DATABASE() d');
+  } catch (e) {
+    fail(connError(e));
+  }
+  console.log('\nConexión: ✔', target());
+  console.log('Servidor:', info.v);
 
-const EXPECTED = ['drivers', 'reservations', 'visits', 'visit_events', 'invites', 'settings'];
-const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name);
-console.log('\nTablas:');
-for (const t of EXPECTED) {
-  console.log('  ' + (tables.includes(t) ? `✔ ${t.padEnd(14)} ${db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n} filas` : `· ${t.padEnd(14)} falta (el servidor la crea al arrancar)`));
-}
-
-const cols = tables.includes('drivers') ? db.prepare('PRAGMA table_info(drivers)').all().map((c) => c.name) : [];
-const missing = ['photo', 'car_photo', 'show_public', 'archived_at', 'qr_file', 'qr_target'].filter((c) => !cols.includes(c));
-if (cols.length && missing.length) console.log('\n· Columnas nuevas pendientes en drivers:', missing.join(', '), '→ el servidor las agrega al arrancar.');
-
-if (tables.includes('drivers')) {
-  const has = (c) => cols.includes(c);
-  const rows = db.prepare(
-    `SELECT slug, full_name, is_admin, active${has('archived_at') ? ', archived_at' : ''}${has('qr_file') ? ', qr_file' : ''}${has('photo') ? ', photo' : ''} FROM drivers ORDER BY id`
-  ).all();
-  console.log('\nConductores:');
-  console.table(rows.map((r) => ({
-    codigo: r.slug,
-    nombre: r.full_name,
-    admin: r.is_admin ? 'sí' : '',
-    estado: r.archived_at ? 'eliminado' : r.active ? 'activo' : 'inactivo',
-    qr: r.qr_file ? 'sí' : '',
-    foto: r.photo ? 'sí' : '',
-  })));
-}
-const uploads = path.join(path.dirname(file), 'uploads');
-console.log('Fotos y QR:', fs.existsSync(uploads) ? `${fs.readdirSync(uploads).length} archivo(s) en ${uploads}` : 'no hay carpeta uploads/ junto a la base');
-db.close();
-if (integrity !== 'ok') process.exit(1);
+  const have = new Map(
+    (await db.all('SELECT TABLE_NAME t, ENGINE e FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()')).map((r) => [r.t, r.e])
+  );
+  let missing = 0;
+  console.log('\nTablas:');
+  for (const t of TABLES) {
+    if (!have.has(t)) {
+      missing++;
+      console.log(`  · ${t.padEnd(13)} falta (el servidor o npm run db:crear la crean)`);
+      continue;
+    }
+    const { n } = await db.get(`SELECT COUNT(*) n FROM \`${t}\``);
+    console.log(`  ✔ ${t.padEnd(13)} ${n} fila(s)${have.get(t) !== 'InnoDB' ? '  ⚠ motor ' + have.get(t) + ' (debería ser InnoDB)' : ''}`);
+  }
+  if (have.has('files')) {
+    const f = await db.get('SELECT COUNT(*) n, COALESCE(SUM(size), 0) s FROM files');
+    console.log(`\nFotos y QR: ${f.n} archivo(s), ${(f.s / 1024 / 1024).toFixed(2)} MB dentro de MySQL`);
+  }
+  if (have.has('drivers')) {
+    const rows = await db.all(
+      `SELECT d.slug, d.full_name, d.is_admin, d.active, d.archived_at, d.qr_file, d.photo, d.car_photo,
+              (SELECT COUNT(*) FROM files f WHERE f.name IN (d.qr_file, d.photo, d.car_photo)) found
+         FROM drivers d ORDER BY d.id`
+    );
+    console.log('\nConductores:');
+    console.table(rows.map((r) => {
+      const want = [r.qr_file, r.photo, r.car_photo].filter(Boolean).length;
+      return {
+        codigo: r.slug,
+        nombre: r.full_name,
+        admin: r.is_admin ? 'sí' : '',
+        estado: r.archived_at ? 'eliminado' : r.active ? 'activo' : 'inactivo',
+        qr: r.qr_file ? 'sí' : '',
+        fotos: [r.photo && 'conductor', r.car_photo && 'vehículo'].filter(Boolean).join(' + '),
+        archivos: want === r.found ? (want ? '✔' : '') : `✖ faltan ${want - r.found}`,
+      };
+    }));
+  }
+  await db.close();
+  if (missing) process.exitCode = 1;
+})().catch((e) => fail(e.message));

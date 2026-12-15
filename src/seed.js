@@ -14,16 +14,16 @@ function tempPassword() {
   return crypto.randomBytes(6).toString('base64url'); // 8 caracteres
 }
 
-function seedIfEmpty() {
-  const { n } = db.prepare('SELECT COUNT(*) n FROM drivers').get();
+// Solo si la tabla está vacía (primer arranque en una base nueva).
+async function seedIfEmpty() {
+  const { n } = await db.get('SELECT COUNT(*) n FROM drivers');
   if (n > 0) return;
-  const ins = db.prepare(
-    'INSERT INTO drivers (slug, name, full_name, phone, password_hash, is_admin) VALUES (?,?,?,?,?,?)'
-  );
   const out = [];
   for (const d of INITIAL) {
     const pass = (d.admin && process.env.INITIAL_ADMIN_PASSWORD) || tempPassword();
-    ins.run(d.slug, d.name, d.full, d.phone, bcrypt.hashSync(pass, 10), d.admin);
+    await db.run('INSERT INTO drivers (slug, name, full_name, phone, password_hash, is_admin) VALUES (?,?,?,?,?,?)', [
+      d.slug, d.name, d.full, d.phone, bcrypt.hashSync(pass, 10), d.admin,
+    ]);
     out.push({ usuario: d.slug, contraseña: d.admin && process.env.INITIAL_ADMIN_PASSWORD ? '(la que definiste)' : pass });
   }
   console.log('\n=== CONDUCTORES CREADOS (guarda estas contraseñas, no se vuelven a mostrar) ===');

@@ -1,7 +1,5 @@
-// Imagen QR de cada conductor: se genera como PNG, se guarda en uploads/ y queda asociada al conductor.
+// Imagen QR de cada conductor: se genera como PNG, se guarda en MySQL (tabla files) y queda asociada al conductor.
 // Se crea sola al agregar un conductor; para los que ya existían, el administrador pulsa «Crear QR».
-const fs = require('fs');
-const path = require('path');
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 const db = require('./db');
@@ -13,15 +11,16 @@ function baseUrl(req) {
 }
 
 async function generate(driverId, base) {
-  const d = db.prepare('SELECT id, slug, qr_file FROM drivers WHERE id = ?').get(driverId);
+  const d = await db.get('SELECT id, slug, qr_file FROM drivers WHERE id = ?', [driverId]);
   if (!d) return null;
   const target = `${base}/${d.slug}`;
-  const name = `qr-${d.slug}-${crypto.randomBytes(4).toString('hex')}.png`;
-  await QRCode.toFile(path.join(uploads.DIR, name), target, {
+  const png = await QRCode.toBuffer(target, {
     width: 1000, margin: 3, errorCorrectionLevel: 'Q', color: { dark: '#0c1d4a', light: '#ffffff' },
   });
-  db.prepare('UPDATE drivers SET qr_file = ?, qr_target = ? WHERE id = ?').run(name, target, d.id);
-  uploads.remove(d.qr_file);
+  const name = `qr-${d.slug}-${crypto.randomBytes(4).toString('hex')}.png`;
+  await db.run('INSERT INTO files (name, mime, size, data) VALUES (?, ?, ?, ?)', [name, 'image/png', png.length, png]);
+  await db.run('UPDATE drivers SET qr_file = ?, qr_target = ? WHERE id = ?', [name, target, d.id]);
+  await uploads.remove(d.qr_file);
   return { file: name, target };
 }
 
@@ -30,4 +29,4 @@ function generateQuietly(driverId, base) {
   return generate(driverId, base).catch((e) => console.error('No se pudo generar el QR:', e.message));
 }
 
-module.exports = { baseUrl, generate, generateQuietly, exists: (f) => !!f && fs.existsSync(path.join(uploads.DIR, f)) };
+module.exports = { baseUrl, generate, generateQuietly };

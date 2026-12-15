@@ -1,29 +1,38 @@
-# Base de datos — despliegue manual
+# Base de datos — MySQL
 
-Dominican Ride usa **SQLite**: toda la base de datos es **un solo archivo**, `dominican.db`.
-No hace falta instalar un servidor de base de datos (MySQL, PostgreSQL…). Junto al archivo vive la carpeta
-`uploads/`, con las fotos de conductores y vehículos y las imágenes QR. **Siempre van juntos.**
+Dominican Ride usa **MySQL** (también funciona con **MariaDB**), la base que incluye Hostinger.
+Todo vive dentro de la base: conductores, reservas, visitas, ajustes **y también las fotos y las imágenes QR**
+(tabla `files`). Por eso un redespliegue de Hostinger no borra ninguna foto.
 
-```
-<carpeta de datos>/          ← la que indica DB_PATH (en Railway: /data)
-├── dominican.db             ← la base de datos
-└── uploads/                 ← fotos y QR
-```
+> El servidor **crea las tablas solo** al arrancar (lee `schema.sql`) y crea los conductores iniciales si la base
+> está vacía. Esta carpeta sirve para hacerlo **a mano**: crear, revisar, respaldar, restaurar y migrar.
 
-> El servidor **crea y actualiza la base solo** al arrancar. Esta carpeta sirve para hacerlo **a mano**:
-> preparar la base antes de subirla, revisarla, respaldarla y restaurarla.
+## Conexión
+
+Los scripts y el servidor leen el archivo `.env` de la carpeta del proyecto (copia `.env.example`):
+
+| Variable | En tu Mac | En Hostinger |
+|---|---|---|
+| `DB_HOST` | `127.0.0.1` | `127.0.0.1` (**no** `localhost`) |
+| `DB_PORT` | `3306` | `3306` |
+| `DB_NAME` | `dominican_ride` | el nombre que te da hPanel, ej. `u123456789_dominican` |
+| `DB_USER` | `dominican` | ej. `u123456789_dominican` |
+| `DB_PASSWORD` | la de tu usuario local | la que pusiste al crear la base en hPanel |
+
+También se puede usar una sola variable: `DATABASE_URL=mysql://usuario:clave@127.0.0.1:3306/base`.
 
 ## Qué hay en esta carpeta
 
 | Archivo | Para qué |
 |---|---|
-| `schema.sql` | Todas las tablas, comentadas. Referencia o creación manual con `sqlite3` |
-| `scripts/crear.js` | Crea una base nueva con las tablas y los conductores iniciales |
-| `scripts/verificar.js` | Revisa una base sin cambiarla: integridad, tablas, filas y conductores |
-| `scripts/respaldar.js` | Copia de seguridad de la base + `uploads/` (con el servidor encendido) |
-| `scripts/restaurar.js` | Restaura un respaldo (con el servidor apagado) |
-| `salida/` | Donde `crear` deja la base nueva (**no se sube a git**) |
-| `respaldos/` | Donde `respaldar` guarda las copias (**no se sube a git**) |
+| `schema.sql` | Todas las tablas, comentadas. Es la **única** definición: el servidor la ejecuta al arrancar |
+| `scripts/comun.js` | Utilidades compartidas (conexión, respaldo, mensajes de error) |
+| `scripts/crear.js` | Crea las tablas y los conductores iniciales |
+| `scripts/verificar.js` | Revisa la base sin cambiarla: tablas, filas, fotos y conductores |
+| `scripts/respaldar.js` | Copia de seguridad completa en **un solo archivo `.sql`** |
+| `scripts/restaurar.js` | Restaura ese `.sql` |
+| `scripts/migrar-desde-sqlite.js` | Copia los datos de la versión anterior (SQLite: `data/dominican.db` + `data/uploads/`) |
+| `respaldos/` | Donde se guardan los `.sql` (**no se sube a git**) |
 
 ## Comandos
 
@@ -31,63 +40,40 @@ Ejecútalos desde la carpeta del proyecto:
 
 | Comando | Qué hace |
 |---|---|
-| `npm run db:crear` | Crea `database/salida/dominican.db` y muestra las contraseñas temporales **una sola vez** |
-| `npm run db:crear -- ruta/archivo.db` | La crea en otra ruta |
-| `npm run db:crear -- --forzar` | Reemplaza la que ya exista (la **borra**) |
-| `npm run db:verificar` | Revisa la base que usa el servidor (`DB_PATH` o `data/dominican.db`) |
-| `npm run db:verificar -- ruta/archivo.db` | Revisa otra base |
-| `npm run db:respaldar` | Crea `database/respaldos/<fecha>/` con `dominican.db` y `uploads/` |
-| `npm run db:restaurar -- database/respaldos/<fecha>` | Restaura en `data/` (o en la carpeta de `DB_PATH`) |
-| `npm run db:restaurar -- <respaldo> /ruta/dominican.db --forzar` | Restaura encima de una base existente; la actual se guarda antes como `dominican.antes-<fecha>.db` |
+| `npm run db:crear` | Crea las tablas; si no hay conductores, crea los iniciales y muestra sus contraseñas **una sola vez** |
+| `npm run db:verificar` | Revisa la conexión, las tablas, las cantidades y que cada foto/QR exista |
+| `npm run db:respaldar` | Crea `database/respaldos/dominican_ride_<fecha>.sql` (se puede con el servidor encendido) |
+| `npm run db:respaldar -- ruta/archivo.sql` | Lo guarda en otra ruta |
+| `npm run db:restaurar -- <archivo.sql>` | Restaura en una base vacía |
+| `npm run db:restaurar -- <archivo.sql> --forzar` | Restaura encima de una base con datos; **antes guarda un respaldo** de lo actual |
+| `npm run db:migrar` | Pasa `data/dominican.db` + `data/uploads/` a MySQL (una sola vez) |
+| `npm run db:migrar -- --forzar` | Igual, pero reemplaza lo que ya haya en MySQL (antes lo respalda) |
 
-Para fijar la contraseña del administrador al crear la base:
+Para fijar la contraseña del administrador al crear la base: `INITIAL_ADMIN_PASSWORD="una-clave-larga" npm run db:crear`
 
-```
-INITIAL_ADMIN_PASSWORD="una-clave-larga" npm run db:crear
-```
+Para usar otra base sin tocar `.env`: `DB_NAME=dominican_test npm run db:verificar`
 
-## Desplegar en un hosting
+## Llevar tus datos a Hostinger
 
-### Opción A — Dejar que el servidor la cree (la más simple)
+1. En tu Mac (una sola vez): `npm run db:migrar` → `npm run db:verificar`.
+2. `npm run db:respaldar` → genera `database/respaldos/dominican_ride_<fecha>.sql`.
+3. En hPanel → **Bases de datos** → **phpMyAdmin** de tu base → pestaña **Importar** → elige ese archivo → **Importar**.
+4. Reinicia la app en Hostinger y entra al panel con tus contraseñas de siempre.
+5. Los QR guardados llevan dentro la dirección de tu Mac (`localhost`): en **Conductores → Editar**, pulsa
+   **Volver a crear** en el QR de cada conductor (con `PUBLIC_URL` ya configurada).
 
-1. Define `DB_PATH` en el hosting (ej. `/data/dominican.db`) y asegúrate de que esa carpeta **sea persistente**
-   (en Railway: un **Volume** montado en `/data`).
-2. Arranca la app. Crea la base y muestra en los **logs** las contraseñas temporales de los conductores.
-
-### Opción B — Preparar la base en tu computadora y subirla
-
-1. `npm run db:crear` (o `npm run db:respaldar` si quieres subir la base que ya usas).
-2. `npm run db:verificar -- database/salida/dominican.db`.
-3. Sube el archivo a la carpeta de `DB_PATH` en el hosting, **con la app apagada**:
-   - **VPS o servidor con SSH:** `scp database/salida/dominican.db usuario@servidor:/data/dominican.db`
-     (si subes un respaldo, sube también su carpeta `uploads/`: `scp -r …/uploads usuario@servidor:/data/`).
-   - **cPanel u otro hosting con administrador de archivos:** súbelo con el administrador de archivos
-     a la carpeta de `DB_PATH`, **fuera** de `public_html`, para que nadie pueda descargarlo.
-   - **Railway u otro hosting sin acceso a archivos:** usa la **Opción A**. Para llevar datos existentes,
-     restaura el respaldo con la herramienta de línea de comandos o el acceso SSH que ofrezca el hosting.
-4. Enciende la app. Si la base es de una versión anterior, el servidor le agrega las columnas nuevas sin perder datos.
-5. Comprueba que entra al panel y, si mueves la app a otro dominio, pulsa **Volver a crear** en el QR de cada conductor
-   (Conductores → Editar).
-
-### Variables necesarias en el hosting
-
-| Variable | Ejemplo | Para qué |
-|---|---|---|
-| `DB_PATH` | `/data/dominican.db` | Dónde está la base (su carpeta también guarda `uploads/`) |
-| `JWT_SECRET` | cadena larga y aleatoria | Firma las sesiones; si cambia, todos vuelven a iniciar sesión |
-| `NODE_ENV` | `production` | Cookies seguras (solo HTTPS) |
-| `PUBLIC_URL` | `https://dominicanride.com` | Dominio que llevan dentro los QR |
-| `INITIAL_ADMIN_PASSWORD` | (opcional) | Contraseña del administrador al crear la base |
+La guía completa está en [`docs/DESPLIEGUE_HOSTINGER.md`](../docs/DESPLIEGUE_HOSTINGER.md).
 
 ## Respaldos
 
 - Haz `npm run db:respaldar` antes de cada actualización y de vez en cuando (por ejemplo, cada semana).
-- Guarda la carpeta del respaldo **fuera del servidor**. Contiene datos personales de clientes y contraseñas cifradas:
-  no la compartas ni la subas a git (`salida/` y `respaldos/` ya están excluidas).
-- Para restaurar: apaga el servidor → `npm run db:restaurar -- <carpeta> --forzar` → enciende el servidor.
+  En Hostinger también puedes exportar desde phpMyAdmin (pestaña **Exportar**) o usar los respaldos de hPanel.
+- El `.sql` contiene datos personales de clientes y contraseñas cifradas: guárdalo **fuera del servidor**,
+  no lo compartas ni lo subas a git (`respaldos/` ya está excluida).
+- Al importar un respaldo se **reemplazan** todas las tablas de Dominican Ride de esa base.
 
 ## Importante
 
-- **No copies solo `dominican.db` con el servidor encendido**: puede faltar lo último guardado (queda en `dominican.db-wal`).
-  Usa `npm run db:respaldar`, que hace una copia segura en caliente.
-- Si cambias las tablas en `src/db.js`, actualiza también `schema.sql`.
+- Si cambias las tablas, cambia `schema.sql` y, para bases que ya existen, agrega la columna nueva con
+  `db.addColumns()` en `src/db.js` (así se actualizan sin perder datos).
+- `better-sqlite3` queda solo como dependencia de desarrollo, para `npm run db:migrar`. El servidor ya no la usa.
