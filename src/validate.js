@@ -1,5 +1,6 @@
 const STATUSES = ['pendiente', 'confirmada', 'completada', 'cancelada'];
-const RESERVED = new Set(['api', 'panel', 'admin', 'static', 'assets', 'index', 'login', 'health']);
+// Códigos que no puede usar ningún conductor porque son rutas del sitio.
+const RESERVED = new Set(['api', 'panel', 'admin', 'static', 'assets', 'index', 'login', 'health', 'conductores', 'uploads', 'css', 'js', 'img']);
 
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const digits = (v) => String(v || '').replace(/\D/g, '');

@@ -1,76 +1,97 @@
-const Database = require('better-sqlite3');
-const path = require('path');
+// Conexión a MySQL (Hostinger) con un pool de conexiones.
+// Las tablas están definidas en database/schema.sql y se crean solas al arrancar (init()).
+//
+// Variables: DB_HOST (en Hostinger: 127.0.0.1), DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
+//            o una sola DATABASE_URL=mysql://usuario:clave@127.0.0.1:3306/base
+require('./config');
 const fs = require('fs');
+const path = require('path');
+const mysql = require('mysql2/promise');
 
-const file = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'dominican.db');
-fs.mkdirSync(path.dirname(file), { recursive: true });
+const common = {
+  waitForConnections: true,
+  connectionLimit: Number(process.env.DB_POOL || 5), // los planes Web limitan procesos: pocas conexiones bastan
+  charset: 'utf8mb4',
+  timezone: 'Z',
+  dateStrings: true, // fechas como texto 'AAAA-MM-DD HH:MM:SS' (UTC), igual que antes
+  decimalNumbers: true, // SUM() devuelve números, no texto
+  supportBigNumbers: true,
+};
+const pool = process.env.DATABASE_URL
+  ? mysql.createPool({ uri: process.env.DATABASE_URL, ...common })
+  : mysql.createPool({
+      host: process.env.DB_HOST || '127.0.0.1', // en Hostinger debe ser 127.0.0.1 (no "localhost")
+      port: Number(process.env.DB_PORT || 3306),
+      user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_NAME,
+      ...common,
+    });
 
-const db = new Database(file);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+// Todas las fechas en UTC, sin depender de la zona horaria del servidor de Hostinger.
+pool.on('connection', (conn) => conn.query("SET time_zone = '+00:00'"));
 
-db.exec(`
-CREATE TABLE IF NOT EXISTS drivers (
-  id INTEGER PRIMARY KEY,
-  slug TEXT UNIQUE NOT NULL,
-  name TEXT NOT NULL,
-  full_name TEXT NOT NULL,
-  phone TEXT NOT NULL,
-  password_hash TEXT NOT NULL,
-  is_admin INTEGER NOT NULL DEFAULT 0,
-  active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE TABLE IF NOT EXISTS reservations (
-  id INTEGER PRIMARY KEY,
-  driver_id INTEGER NOT NULL REFERENCES drivers(id),
-  client_name TEXT NOT NULL,
-  client_phone TEXT NOT NULL,
-  service TEXT,
-  pickup_date TEXT NOT NULL,
-  pickup_time TEXT NOT NULL,
-  pickup TEXT NOT NULL,
-  dropoff TEXT NOT NULL,
-  passengers TEXT,
-  flight TEXT,
-  comments TEXT,
-  status TEXT NOT NULL DEFAULT 'pendiente',
-  driver_notes TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_res_driver ON reservations(driver_id, status, pickup_date);
-CREATE TABLE IF NOT EXISTS visits (
-  id INTEGER PRIMARY KEY,
-  driver_id INTEGER NOT NULL REFERENCES drivers(id),
-  vid TEXT NOT NULL,
-  source TEXT NOT NULL,
-  device TEXT,
-  browser TEXT,
-  ip_hash TEXT,
-  referrer TEXT,
-  is_return INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_visits_driver ON visits(driver_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_visits_vid ON visits(vid);
-CREATE TABLE IF NOT EXISTS visit_events (
-  id INTEGER PRIMARY KEY,
-  visit_id INTEGER NOT NULL REFERENCES visits(id),
-  type TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE(visit_id, type)
-);
-CREATE TABLE IF NOT EXISTS invites (
-  id INTEGER PRIMARY KEY,
-  code TEXT UNIQUE NOT NULL,
-  note TEXT,
-  created_by INTEGER NOT NULL REFERENCES drivers(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  expires_at TEXT NOT NULL,
-  used_by INTEGER REFERENCES drivers(id),
-  used_at TEXT
-);
-`);
+/* ---------- Ayudas para consultar ----------
+   all(sql, params) → lista de filas · get(...) → primera fila o undefined
+   run(...) → { insertId, affectedRows } · tx(async (t) => {...}) → transacción con t.all/t.get/t.run */
+function helpers(conn) {
+  return {
+    all: async (sql, params = []) => (await conn.query(sql, params))[0],
+    get: async (sql, params = []) => (await conn.query(sql, params))[0][0],
+    run: async (sql, params = []) => {
+      const [r] = await conn.query(sql, params);
+      return { insertId: r.insertId, affectedRows: r.affectedRows };
+    },
+  };
+}
+const db = helpers(pool);
+db.pool = pool;
+db.tx = async (fn) => {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const out = await fn(helpers(conn));
+    await conn.commit();
+    return out;
+  } catch (e) {
+    await conn.rollback().catch(() => {});
+    throw e;
+  } finally {
+    conn.release();
+  }
+};
+
+/* ---------- Creación de tablas y migraciones ---------- */
+const SCHEMA = path.join(__dirname, '..', 'database', 'schema.sql');
+function schemaStatements() {
+  return fs
+    .readFileSync(SCHEMA, 'utf8')
+    .split('\n')
+    .filter((l) => !l.trim().startsWith('--'))
+    .join('\n')
+    .split(/;\s*$/m)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+// Agrega columnas nuevas a tablas que ya existen, sin perder datos. Ejemplo para el futuro:
+//   await addColumns('drivers', [['instagram', 'VARCHAR(60) NULL']]);
+async function addColumns(table, cols) {
+  const have = new Set(
+    (await db.all('SELECT COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [table])).map((r) => r.c)
+  );
+  for (const [name, def] of cols) if (!have.has(name)) await db.run(`ALTER TABLE \`${table}\` ADD COLUMN \`${name}\` ${def}`);
+}
+let ready = null;
+db.init = () => {
+  if (!ready) {
+    ready = (async () => {
+      for (const sql of schemaStatements()) await pool.query(sql);
+      // Aquí irán las migraciones futuras (addColumns).
+    })();
+  }
+  return ready;
+};
+db.addColumns = addColumns;
+db.close = () => pool.end();
 
 module.exports = db;

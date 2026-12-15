@@ -2,9 +2,8 @@ const crypto = require('crypto');
 const db = require('./db');
 
 const TZ = Number(process.env.TZ_OFFSET_HOURS !== undefined ? process.env.TZ_OFFSET_HOURS : -4); // República Dominicana = UTC-4
-const OFF = `${TZ >= 0 ? '+' : ''}${TZ} hours`;
 const SALT = process.env.JWT_SECRET || 'dev';
-const SOURCES = ['qr', 'enlace', 'guardado', 'selector'];
+const SOURCES = ['qr', 'enlace', 'guardado', 'selector', 'conductores'];
 
 function device(ua) {
   ua = ua || '';
@@ -31,70 +30,78 @@ function ipHash(ip) {
 }
 const validVid = (s) => typeof s === 'string' && /^[a-zA-Z0-9-]{8,64}$/.test(s);
 
-function record({ driverId, vid, source, ua, ip, ref }) {
+async function record({ driverId, vid, source, ua, ip, ref }) {
   const dev = device(ua);
   if (dev === 'bot' || !validVid(vid)) return null;
-  const recent = db
-    .prepare(`SELECT id FROM visits WHERE driver_id = ? AND vid = ? AND created_at >= datetime('now','-30 minutes') ORDER BY id DESC LIMIT 1`)
-    .get(driverId, vid);
+  const recent = await db.get(
+    'SELECT id FROM visits WHERE driver_id = ? AND vid = ? AND created_at >= UTC_TIMESTAMP() - INTERVAL 30 MINUTE ORDER BY id DESC LIMIT 1',
+    [driverId, vid]
+  );
   if (recent) return recent.id;
-  const isReturn = db.prepare('SELECT 1 FROM visits WHERE vid = ? LIMIT 1').get(vid) ? 1 : 0;
-  const info = db
-    .prepare('INSERT INTO visits (driver_id, vid, source, device, browser, ip_hash, referrer, is_return) VALUES (?,?,?,?,?,?,?,?)')
-    .run(driverId, vid, SOURCES.includes(source) ? source : 'enlace', dev, browser(ua), ipHash(ip), String(ref || '').slice(0, 100), isReturn);
-  return info.lastInsertRowid;
+  const isReturn = (await db.get('SELECT 1 x FROM visits WHERE vid = ? LIMIT 1', [vid])) ? 1 : 0;
+  const info = await db.run(
+    'INSERT INTO visits (driver_id, vid, source, device, browser, ip_hash, referrer, is_return) VALUES (?,?,?,?,?,?,?,?)',
+    [driverId, vid, SOURCES.includes(source) ? source : 'enlace', dev, browser(ua), ipHash(ip), String(ref || '').slice(0, 100), isReturn]
+  );
+  return info.insertId;
 }
-function addEvent(visitId, vid, type) {
+async function addEvent(visitId, vid, type) {
   if (!['whatsapp', 'reserva'].includes(type)) return false;
-  const row = db.prepare('SELECT vid FROM visits WHERE id = ?').get(visitId);
+  const row = await db.get('SELECT vid FROM visits WHERE id = ?', [visitId]);
   if (!row || row.vid !== vid) return false;
-  db.prepare('INSERT OR IGNORE INTO visit_events (visit_id, type) VALUES (?, ?)').run(visitId, type);
+  await db.run('INSERT IGNORE INTO visit_events (visit_id, type) VALUES (?, ?)', [visitId, type]);
   return true;
 }
-function linkReservation(driverId, vid) {
+async function linkReservation(driverId, vid) {
   if (!validVid(vid)) return;
-  const row = db.prepare(`SELECT id FROM visits WHERE driver_id = ? AND vid = ? ORDER BY id DESC LIMIT 1`).get(driverId, vid);
-  if (row) db.prepare('INSERT OR IGNORE INTO visit_events (visit_id, type) VALUES (?, ?)').run(row.id, 'reserva');
+  const row = await db.get('SELECT id FROM visits WHERE driver_id = ? AND vid = ? ORDER BY id DESC LIMIT 1', [driverId, vid]);
+  if (row) await db.run('INSERT IGNORE INTO visit_events (visit_id, type) VALUES (?, ?)', [row.id, 'reserva']);
 }
 
 const EV = (t) => `EXISTS (SELECT 1 FROM visit_events e WHERE e.visit_id = v.id AND e.type = '${t}')`;
+const clampDays = (d) => Math.min(Math.max(parseInt(d, 10) || 30, 1), 365);
+// Hora local de República Dominicana a partir de una fecha UTC guardada.
+const LOCAL = (col) => `DATE_ADD(${col}, INTERVAL ${TZ} HOUR)`;
 
-function report(driverId, daysIn) {
-  const days = Math.min(Math.max(parseInt(daysIn, 10) || 30, 1), 365);
-  let where = `v.created_at >= datetime('now', ?)`;
-  const args = [`-${days} days`];
+async function report(driverId, daysIn) {
+  const days = clampDays(daysIn);
+  let where = 'v.created_at >= UTC_TIMESTAMP() - INTERVAL ? DAY';
+  const args = [days];
   if (driverId) { where += ' AND v.driver_id = ?'; args.push(driverId); }
 
-  const summary = db.prepare(
+  const summary = await db.get(
     `SELECT COUNT(*) visits, COUNT(DISTINCT v.vid) visitors, COALESCE(SUM(v.is_return),0) recurring,
             COALESCE(SUM(${EV('whatsapp')}),0) whatsapp, COALESCE(SUM(${EV('reserva')}),0) reservas
-     FROM visits v WHERE ${where}`
-  ).get(...args);
+     FROM visits v WHERE ${where}`,
+    args
+  );
 
   const counts = Object.fromEntries(
-    db.prepare(`SELECT date(v.created_at, ?) d, COUNT(*) n FROM visits v WHERE ${where} GROUP BY d`).all(OFF, ...args).map((r) => [r.d, r.n])
+    (await db.all(`SELECT DATE_FORMAT(${LOCAL('v.created_at')}, '%Y-%m-%d') d, COUNT(*) n FROM visits v WHERE ${where} GROUP BY d`, args)).map((r) => [r.d, r.n])
   );
   const daily = [];
   for (let i = Math.min(days, 30) - 1; i >= 0; i--) {
     const d = new Date(Date.now() + TZ * 3600e3 - i * 864e5).toISOString().slice(0, 10);
     daily.push({ date: d, n: counts[d] || 0 });
   }
-  const group = (col) => db.prepare(`SELECT ${col} k, COUNT(*) n FROM visits v WHERE ${where} GROUP BY ${col} ORDER BY n DESC`).all(...args);
-  const out = { days, summary, daily, bySource: group('v.source'), byDevice: group('v.device') };
+  const group = (col) => db.all(`SELECT ${col} k, COUNT(*) n FROM visits v WHERE ${where} GROUP BY ${col} ORDER BY n DESC`, args);
+  const out = { days, summary, daily, bySource: await group('v.source'), byDevice: await group('v.device') };
 
   if (!driverId) {
-    out.byDriver = db.prepare(
+    out.byDriver = await db.all(
       `SELECT d.slug, d.full_name name, COUNT(v.id) visits, COUNT(DISTINCT v.vid) visitors,
               COALESCE(SUM(${EV('whatsapp')}),0) whatsapp, COALESCE(SUM(${EV('reserva')}),0) reservas
-       FROM drivers d LEFT JOIN visits v ON v.driver_id = d.id AND v.created_at >= datetime('now', ?)
-       WHERE d.active = 1 GROUP BY d.id ORDER BY visits DESC`
-    ).all(`-${days} days`);
+       FROM drivers d LEFT JOIN visits v ON v.driver_id = d.id AND v.created_at >= UTC_TIMESTAMP() - INTERVAL ? DAY
+       WHERE d.active = 1 AND d.archived_at IS NULL GROUP BY d.id, d.slug, d.full_name ORDER BY visits DESC`,
+      [days]
+    );
   }
-  out.recent = db.prepare(
+  out.recent = await db.all(
     `SELECT v.id, v.created_at, v.source, v.device, v.browser, v.is_return, v.referrer, d.full_name driver,
             ${EV('whatsapp')} whatsapp, ${EV('reserva')} reserva
-     FROM visits v JOIN drivers d ON d.id = v.driver_id WHERE ${where} ORDER BY v.id DESC LIMIT 100`
-  ).all(...args);
+     FROM visits v JOIN drivers d ON d.id = v.driver_id WHERE ${where} ORDER BY v.id DESC LIMIT 100`,
+    args
+  );
   return out;
 }
 
@@ -103,20 +110,31 @@ const cell = (s) => {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // evita inyección de fórmulas en Excel
   return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 };
-function csv(driverId, daysIn) {
-  const days = Math.min(Math.max(parseInt(daysIn, 10) || 30, 1), 365);
-  let where = `v.created_at >= datetime('now', ?)`;
-  const args = [`-${days} days`];
+async function csv(driverId, daysIn) {
+  const days = clampDays(daysIn);
+  let where = 'v.created_at >= UTC_TIMESTAMP() - INTERVAL ? DAY';
+  const args = [days];
   if (driverId) { where += ' AND v.driver_id = ?'; args.push(driverId); }
-  const rows = db.prepare(
-    `SELECT datetime(v.created_at, ?) fecha, d.full_name conductor, v.source origen, v.device dispositivo, v.browser navegador,
+  const rows = await db.all(
+    `SELECT DATE_FORMAT(${LOCAL('v.created_at')}, '%Y-%m-%d %H:%i:%s') fecha, d.full_name conductor, v.source origen, v.device dispositivo, v.browser navegador,
             v.is_return recurrente, ${EV('whatsapp')} whatsapp, ${EV('reserva')} reservo, v.referrer referencia
-     FROM visits v JOIN drivers d ON d.id = v.driver_id WHERE ${where} ORDER BY v.id DESC LIMIT 20000`
-  ).all(OFF, ...args);
+     FROM visits v JOIN drivers d ON d.id = v.driver_id WHERE ${where} ORDER BY v.id DESC LIMIT 20000`,
+    args
+  );
   const head = ['fecha', 'conductor', 'origen', 'dispositivo', 'navegador', 'recurrente', 'whatsapp', 'reservo', 'referencia'];
   const si = (n) => (n ? 'sí' : 'no');
   const lines = rows.map((r) => [r.fecha, r.conductor, r.origen, r.dispositivo, r.navegador, si(r.recurrente), si(r.whatsapp), si(r.reservo), r.referencia].map(cell).join(','));
-  return '\ufeff' + [head.join(','), ...lines].join('\r\n');
+  return '﻿' + [head.join(','), ...lines].join('\r\n');
 }
 
-module.exports = { record, addEvent, linkReservation, report, csv, validVid };
+// Responde con el reporte en JSON o, si se pide ?format=csv, con el archivo para Excel.
+async function sendVisits(res, driverId, q) {
+  if (q.format === 'csv') {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="visitas-dominican-ride.csv"');
+    return res.send(await csv(driverId, q.days));
+  }
+  res.json(await report(driverId, q.days));
+}
+
+module.exports = { record, addEvent, linkReservation, report, csv, sendVisits, validVid };

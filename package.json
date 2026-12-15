@@ -1,24 +1,32 @@
 {
   "name": "dominican-ride",
-  "version": "0.0.2",
+  "version": "0.2.0",
   "description": "Sitio y backend de Dominican Ride: reservas por conductor, panel privado y QR.",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "qr": "node scripts/make-qr.js"
+    "qr": "node scripts/make-qr.js",
+    "db:crear": "node database/scripts/crear.js",
+    "db:verificar": "node database/scripts/verificar.js",
+    "db:respaldar": "node database/scripts/respaldar.js",
+    "db:restaurar": "node database/scripts/restaurar.js",
+    "db:migrar": "node database/scripts/migrar-desde-sqlite.js"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^13.2.0",
     "cookie-parser": "^1.4.7",
     "express": "^4.21.1",
     "express-rate-limit": "^7.4.1",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
+    "mysql2": "^3.27.0",
     "qrcode": "^1.5.4"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^13.2.0"
   }
 }
