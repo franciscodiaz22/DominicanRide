@@ -9,7 +9,7 @@ const { activeBySlug } = require('./helpers');
 const uploads = require('./uploads');
 
 const app = express();
-app.set('trust proxy', 1); // detrás de Railway/Render/Cloudflare
+app.set('trust proxy', Number(process.env.TRUST_PROXY || 1)); // detrás del proxy de Hostinger (TRUST_PROXY=2 si además usas su CDN)
 app.disable('x-powered-by');
 app.use(
   helmet({

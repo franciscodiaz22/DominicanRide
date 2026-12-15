@@ -7,7 +7,7 @@ solo ve y reserva con ese conductor, y la reserva queda guardada en el panel de 
 ## Qué incluye
 - **Sitio** (`public/index.html`): el que ya diseñamos. Carga los conductores desde el servidor.
 - **QR limpio**: `tudominio.com/edwin` abre la página con Edwin y cuenta el escaneo.
-- **Reservas guardadas** en base de datos (SQLite) con estados: pendiente, confirmada, completada, cancelada.
+- **Reservas guardadas** en base de datos (**MySQL**) con estados: pendiente, confirmada, completada, cancelada.
 - **Panel privado** en `tudominio.com/panel`: cada conductor ve **solo sus** reservas, las confirma o cancela,
   escribe al cliente por WhatsApp con un mensaje ya armado, agrega notas privadas y ve sus escaneos de QR.
 - **Cada conductor crea su propio usuario**, pero solo con una **invitación de un solo uso** que genera el administrador
@@ -26,27 +26,32 @@ navegador y la IP solo se usa para generar un código irreversible que cambia ca
 Los datos de una reserva (nombre, teléfono, recogida) sí se guardan, porque el cliente los envía para reservar. Conviene
 poner un aviso de privacidad en la página; pídeme que lo agregue y lo redacto.
 
+## Tecnologías
+Node.js 22 + Express · MySQL (o MariaDB) con `mysql2` · HTML, CSS y JavaScript sin frameworks en el navegador.
+Las fotos y los QR también se guardan en MySQL, así que la app no necesita disco persistente.
+
 ## Probarlo en tu computadora
-Requiere **Node 22 o superior**.
+Requiere **Node 22 o superior** y **MySQL** (en Mac: `brew install mysql && brew services start mysql`).
 
     npm install
-    JWT_SECRET=cualquier-cosa-larga npm start
+    cp .env.example .env        # y pon ahí los datos de tu MySQL local
+    npm run db:verificar        # comprueba la conexión
+    npm start
     # abre http://localhost:3000   y   http://localhost:3000/panel
 
 > No abras `public/index.html` con doble clic: así el botón **Iniciar sesión** no lleva al panel y las reservas
 > no se guardan. Siempre entra por `http://localhost:3000` con el servidor encendido.
-Al primer arranque se crean los conductores y las **contraseñas temporales salen en la consola** (solo esa vez).
+Con una base vacía, al primer arranque se crean las tablas y los conductores, y las **contraseñas temporales salen en
+la consola** (solo esa vez).
 
-## Publicarlo (recomendado: Railway, unos 5 USD al mes)
-1. Sube esta carpeta a un repositorio **privado** de GitHub.
-2. En railway.app: New Project → Deploy from GitHub repo.
-3. En Variables agrega: `NODE_ENV=production`, `JWT_SECRET` (larga y aleatoria), `DB_PATH=/data/dominican.db`,
-   `PUBLIC_URL=https://tudominio.com` (para que los QR del panel usen tu dominio)
-   y, si quieres, `INITIAL_ADMIN_PASSWORD`.
-4. Agrega un **Volume** montado en `/data` (ahí viven la base de datos y las fotos en `/data/uploads`; sin volumen se pierden en cada despliegue).
-5. En Settings → Domains conecta tu dominio (por ejemplo dominicanride.com). HTTPS es automático.
-6. Mira los **Logs**: ahí aparecen las contraseñas temporales de cada conductor. Cada uno entra a `/panel`
-   y las cambia en "Mi cuenta".
+¿Vienes de la versión anterior (SQLite, `data/dominican.db`)? Ejecuta una vez `npm run db:migrar`.
+
+## Publicarlo en Hostinger (desde GitHub)
+Plan **Web Premium o Business**: Web App de Node.js conectada a este repositorio (rama `main`) + base MySQL de Hostinger.
+Cada `push` a `main` se publica solo. Sigue la guía paso a paso: [docs/DESPLIEGUE_HOSTINGER.md](docs/DESPLIEGUE_HOSTINGER.md).
+
+Resumen de variables: `DB_HOST=127.0.0.1`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`,
+`NODE_ENV=production`, `PUBLIC_URL=https://tudominio.com` (todas explicadas en [.env.example](.env.example)).
 
 ## Generar los QR finales
     npm run qr -- https://dominicanride.com jael edwin ezequiel wilfredo
@@ -54,25 +59,27 @@ Crea un PNG por conductor en `qr/`, listo para imprimir. Imprime a mínimo 5 × 
 un celular antes de pegarlo en el vehículo.
 
 ## Mantenimiento
-- **Respaldo**: `npm run db:respaldar` (base + fotos y QR, con el servidor encendido). Para crear, verificar,
-  restaurar o subir la base a mano a un hosting, sigue [database/README.md](database/README.md).
-- **Nuevo conductor**: panel → Conductores → Agregar. Luego `npm run qr -- https://tudominio.com codigo`.
+- **Respaldo**: `npm run db:respaldar` crea un `.sql` con todo (datos, fotos y QR) que se importa en phpMyAdmin.
+  Para crear, verificar, restaurar o migrar la base, sigue [database/README.md](database/README.md).
+- **Nuevo conductor**: panel → Conductores → Agregar. Su QR se crea solo (Editar → Descargar QR).
 - **Cambió el número de un conductor**: panel → Conductores → Editar. El QR no cambia.
-- **Conductor que sale**: Editar → desmarcar "Cuenta activa". Su QR deja de funcionar y sus reservas se conservan.
+- **Conductor que sale**: Editar → desmarcar "Cuenta activa", o **Eliminar** (sus reservas activas pasan a otro conductor).
 
 ## Estructura
     src/server.js        arranque                  src/app.js        seguridad, middleware y montaje de rutas
     src/routes/          public, auth, driver (/api/me), admin (/api/admin)
-    src/db.js            tablas SQLite + migraciones   src/auth.js   sesiones
-    src/settings.js      WhatsApp general del admin    src/uploads.js  fotos (data/uploads)
+    src/db.js            conexión MySQL + migraciones   src/auth.js   sesiones
+    src/settings.js      WhatsApp general del admin    src/uploads.js  fotos y QR (tabla files)
     src/reservations.js  reservas                  src/visits.js     visitas por QR
     src/seed.js          conductores iniciales (edítalo si cambian nombres o números)
+    src/config.js        lee .env (en Hostinger las variables vienen de hPanel)
     public/index.html    inicio y formulario       public/conductores.html + js/conductores.js  página Conductores
     public/css/site.css  estilos del sitio         public/img/logo.svg  logo
     public/panel.*       panel privado
     scripts/make-qr.js   generador de QR
-    database/            base de datos: schema.sql y scripts crear/verificar/respaldar/restaurar (guía en database/README.md)
-    docs/                manual de usuario, bitácora y planes de versión
+    database/            schema.sql (MySQL) y scripts crear/verificar/respaldar/restaurar/migrar (guía en database/README.md)
+    docs/                manual de usuario, bitácora, planes de versión y guía de Hostinger
+    .env.example         variables de entorno explicadas (copia como .env)
 
 ## Ramas de git
     main        solo versiones publicadas (etiquetas vX.Y.Z)

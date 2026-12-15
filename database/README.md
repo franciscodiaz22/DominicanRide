@@ -76,4 +76,5 @@ La guía completa está en [`docs/DESPLIEGUE_HOSTINGER.md`](../docs/DESPLIEGUE_H
 
 - Si cambias las tablas, cambia `schema.sql` y, para bases que ya existen, agrega la columna nueva con
   `db.addColumns()` en `src/db.js` (así se actualizan sin perder datos).
-- `better-sqlite3` queda solo como dependencia de desarrollo, para `npm run db:migrar`. El servidor ya no la usa.
+- `better-sqlite3` queda como dependencia **opcional**, solo para `npm run db:migrar`. El servidor ya no la usa,
+  y si el hosting no puede instalarla, la instalación sigue sin error.
