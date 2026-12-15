@@ -1,3 +1,4 @@
+require('./config');
 const jwt = require('jsonwebtoken');
 const db = require('./db');
 
@@ -20,17 +21,22 @@ function issue(res, driver) {
 function clear(res) {
   res.clearCookie(COOKIE, { ...cookieOpts(), maxAge: undefined });
 }
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const token = req.cookies && req.cookies[COOKIE];
   if (!token) return res.status(401).json({ error: 'No autenticado' });
+  let id;
   try {
-    const { id } = jwt.verify(token, SECRET);
-    const me = db.prepare('SELECT id, slug, name, full_name, phone, is_admin, active FROM drivers WHERE id = ?').get(id);
+    ({ id } = jwt.verify(token, SECRET));
+  } catch (e) {
+    return res.status(401).json({ error: 'Sesión vencida' });
+  }
+  try {
+    const me = await db.get('SELECT id, slug, name, full_name, phone, is_admin, active FROM drivers WHERE id = ? AND archived_at IS NULL', [id]);
     if (!me || !me.active) return res.status(401).json({ error: 'Cuenta inactiva' });
     req.me = me;
     next();
   } catch (e) {
-    res.status(401).json({ error: 'Sesión vencida' });
+    next(e);
   }
 }
 function requireAdmin(req, res, next) {
