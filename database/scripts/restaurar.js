@@ -1,44 +1,50 @@
-// Restaura un respaldo (dominican.db + uploads/) en la carpeta de datos.
-// ⚠ Apaga el servidor antes de restaurar.
+// Restaura un respaldo .sql (creado con npm run db:respaldar) en la base MySQL de .env.
+// ⚠ Reemplaza TODAS las tablas de Dominican Ride. Apaga el servidor antes de restaurar.
 //
-//   npm run db:restaurar -- database/respaldos/<fecha>                 → en data/ (o la carpeta de DB_PATH)
-//   npm run db:restaurar -- database/respaldos/<fecha> /data/dominican.db
-//   Agrega --forzar si ya hay una base ahí: la actual se guarda primero como dominican.antes-<fecha>.db
+//   npm run db:restaurar -- database/respaldos/dominican_ride_<fecha>.sql
+//   Agrega --forzar si la base ya tiene datos: primero se guarda un respaldo de lo actual.
 const path = require('path');
 const fs = require('fs');
-const Database = require('better-sqlite3');
-const { defaultDb, flags, positional, stamp, removeDbFiles, fail } = require('./comun');
+const { flags, positional, stamp, fail, target, connError, dump, readDump } = require('./comun');
+const db = require('../../src/db');
 
-if (!positional[0]) fail('Indica la carpeta del respaldo. Ej.: npm run db:restaurar -- database/respaldos/2026-12-12_120000');
-const from = path.resolve(positional[0]);
-const fromDb = fs.statSync(from, { throwIfNoEntry: false })?.isDirectory() ? path.join(from, 'dominican.db') : from;
-if (!fs.existsSync(fromDb)) fail(`No encuentro ${fromDb}`);
-
-let ok = false;
+if (!positional[0]) fail('Indica el archivo del respaldo. Ej.: npm run db:restaurar -- database/respaldos/dominican_ride_2026-12-15_120000.sql');
+const file = path.resolve(positional[0]);
+if (!fs.existsSync(file)) fail(`No encuentro ${file}`);
+let statements;
 try {
-  const check = new Database(fromDb, { readonly: true, fileMustExist: true });
-  ok = check.pragma('integrity_check', { simple: true }) === 'ok' && !!check.prepare("SELECT 1 FROM sqlite_master WHERE name = 'drivers'").get();
-  check.close();
+  statements = readDump(file);
 } catch (e) {
-  ok = false;
+  statements = null;
 }
-if (!ok) fail('Ese archivo no es una base de Dominican Ride válida o está dañado. No se restauró nada.');
-
-const dest = path.resolve(positional[1] || defaultDb());
-if (fs.existsSync(dest)) {
-  if (!flags.has('--forzar')) fail(`Ya hay una base en ${dest}\n  Agrega --forzar para reemplazarla (la actual se guarda antes como copia).`);
-  const saved = dest.replace(/\.db$/, '') + `.antes-${stamp()}.db`;
-  const cur = new Database(dest, { fileMustExist: true });
-  cur.pragma('wal_checkpoint(TRUNCATE)');
-  cur.close();
-  fs.copyFileSync(dest, saved);
-  removeDbFiles(dest);
-  console.log('  Base anterior guardada como:', saved);
+if (!statements || !statements.some((s) => s.startsWith('CREATE TABLE `drivers`'))) {
+  fail('Ese archivo no es un respaldo de Dominican Ride (npm run db:respaldar). No se restauró nada.');
 }
-fs.mkdirSync(path.dirname(dest), { recursive: true });
-fs.copyFileSync(fromDb, dest);
 
-const fromUploads = path.join(path.dirname(fromDb), 'uploads');
-if (fs.existsSync(fromUploads)) fs.cpSync(fromUploads, path.join(path.dirname(dest), 'uploads'), { recursive: true });
-console.log('✔ Restaurado en:', dest);
-console.log('  Ya puedes encender el servidor.');
+(async () => {
+  try {
+    await db.get('SELECT 1');
+  } catch (e) {
+    fail(connError(e));
+  }
+  const exists = await db.get("SELECT 1 x FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'drivers'");
+  const { n } = exists ? await db.get('SELECT COUNT(*) n FROM drivers') : { n: 0 };
+  if (n) {
+    if (!flags.has('--forzar')) fail(`${target()} ya tiene ${n} conductor(es).\n  Agrega --forzar para reemplazarla (antes se guarda un respaldo de lo actual).`);
+    const saved = path.join(__dirname, '..', 'respaldos', `dominican_ride_antes-de-restaurar_${stamp()}.sql`);
+    await dump(db, saved);
+    console.log('  Lo actual se guardó en:', saved);
+  }
+  // Todo en la misma conexión: SET FOREIGN_KEY_CHECKS solo vale para la conexión que lo ejecuta.
+  const conn = await db.pool.getConnection();
+  try {
+    for (const sql of statements) await conn.query(sql);
+  } finally {
+    await conn.query('SET FOREIGN_KEY_CHECKS = 1').catch(() => {});
+    conn.release();
+  }
+  const { d } = await db.get('SELECT COUNT(*) d FROM drivers');
+  await db.close();
+  console.log(`✔ Restaurado en ${target()} (${d} conductor(es)).`);
+  console.log('  Ya puedes encender el servidor. Revisa con: npm run db:verificar');
+})().catch((e) => fail('No se pudo restaurar: ' + e.message));

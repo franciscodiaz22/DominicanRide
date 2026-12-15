@@ -10,14 +10,14 @@
     "db:crear": "node database/scripts/crear.js",
     "db:verificar": "node database/scripts/verificar.js",
     "db:respaldar": "node database/scripts/respaldar.js",
-    "db:restaurar": "node database/scripts/restaurar.js"
+    "db:restaurar": "node database/scripts/restaurar.js",
+    "db:migrar": "node database/scripts/migrar-desde-sqlite.js"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^13.2.0",
     "cookie-parser": "^1.4.7",
     "express": "^4.21.1",
     "express-rate-limit": "^7.4.1",
@@ -25,5 +25,8 @@
     "jsonwebtoken": "^9.0.2",
     "mysql2": "^3.27.0",
     "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "better-sqlite3": "^13.2.0"
   }
 }

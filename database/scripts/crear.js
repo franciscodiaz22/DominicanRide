@@ -1,30 +1,24 @@
-// Crea una base de datos NUEVA, lista para subir a un hosting.
+// Crea las tablas y los conductores iniciales en la base MySQL configurada en .env.
 //
-//   npm run db:crear                          → database/salida/dominican.db
-//   npm run db:crear -- ruta/al/archivo.db    → en la ruta que indiques
-//   npm run db:crear -- --forzar              → reemplaza el archivo si ya existe
+//   npm run db:crear
 //
-// Crea todas las tablas y los conductores iniciales de src/seed.js, y muestra sus
-// contraseñas temporales UNA sola vez. Con INITIAL_ADMIN_PASSWORD fijas la del administrador.
-// El archivo queda en un solo .db (sin -wal/-shm) para que sea fácil de subir.
-const path = require('path');
-const fs = require('fs');
-const { flags, positional, removeDbFiles, fail } = require('./comun');
-
-const dest = path.resolve(positional[0] || path.join(__dirname, '..', 'salida', 'dominican.db'));
-if (fs.existsSync(dest)) {
-  if (!flags.has('--forzar')) fail(`Ya existe ${dest}\n  Para reemplazarla agrega --forzar (se BORRA la anterior).`);
-  removeDbFiles(dest);
-}
-
-process.env.DB_PATH = dest; // src/db.js usa esta ruta
+// No borra nada: si las tablas ya existen las deja como están, y solo crea los conductores
+// iniciales si no hay ninguno. Muestra sus contraseñas temporales UNA sola vez.
+// Con INITIAL_ADMIN_PASSWORD fijas la del administrador.
+// (En Hostinger no hace falta: el servidor hace esto mismo al arrancar.)
+const { fail, target, connError } = require('./comun');
 const db = require('../../src/db');
 const { seedIfEmpty } = require('../../src/seed');
-seedIfEmpty();
 
-db.pragma('wal_checkpoint(TRUNCATE)');
-db.pragma('journal_mode = DELETE');
-db.close();
-
-console.log('✔ Base de datos creada en:', dest);
-console.log('  Súbela a tu hosting en la ruta de DB_PATH (ver database/README.md).');
+(async () => {
+  try {
+    await db.init();
+  } catch (e) {
+    fail(connError(e));
+  }
+  const { n } = await db.get('SELECT COUNT(*) n FROM drivers');
+  if (n) console.log(`· La base ya tenía ${n} conductor(es): no se agregaron los iniciales.`);
+  else await seedIfEmpty();
+  console.log('✔ Tablas listas en', target());
+  await db.close();
+})().catch((e) => fail(e.message));
